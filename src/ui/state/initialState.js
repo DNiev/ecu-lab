@@ -193,6 +193,11 @@ import {
  * @property {'sandbox'|'career'} mode whose car is on the bench. CAREER is the tuning
  *   shop (its save is `career` on the store, and its car replaces SANDBOX's in `build`
  *   and `tune` while it is open); SANDBOX is free play. See ENTER_CAREER in reducer.js.
+ * @property {string|null} challenge the sandbox challenge on the bench (challenges/challenges.js),
+ *   or null. Not saved: the bench it applies to is not saved either
+ * @property {{id: string, verdict: 'pass'|'partial'|'fail'|'unsafe',
+ *   results: import('../career/evaluate.js').CheckResult[]}|null} challengeGrade the last
+ *   GRADE of that challenge, for HOME › CHALLENGES to show
  * @property {{ambientC: number, altitudeM: number}} env the air the engine breathes, on
  *   the dyno and in LIVE. Session state: it is the day, not the build
  * @property {{ac: boolean, lights: boolean, launch?: boolean, nitrous?: boolean, bottleFills?: number, trimResets?: number}} liveAux accessory loads switched
@@ -234,6 +239,8 @@ import {
  *   once the player has opened the shop this session
  * @property {{sandbox: {build: BuildState, tune: TuneState, session: Partial<SessionState>}}|null} stash
  *   SANDBOX's car and bench, put aside while the career has them
+ * @property {{passed: string[]}} challenges which sandbox challenges have been passed,
+ *   saved under their own key (storage.js)
  */
 
 /**
@@ -344,6 +351,8 @@ export function makeInitialState({ blank = false } = {}) {
       dragT: 0,
       treePhase: 0,
       mode: 'sandbox',
+      challenge: null,
+      challengeGrade: null,
       env: { ...DEFAULT_ENV },
       liveAux: { ac: false, lights: false, nitrous: true },
       faults: {},
@@ -351,5 +360,6 @@ export function makeInitialState({ blank = false } = {}) {
     history: { past: [], future: [] },
     career: null,
     stash: null,
+    challenges: { passed: [] },
   };
 }

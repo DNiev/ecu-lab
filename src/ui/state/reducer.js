@@ -65,6 +65,10 @@ export const ACTIONS = Object.freeze({
   ENTER_CAREER: 'ENTER_CAREER',
   ENTER_SANDBOX: 'ENTER_SANDBOX',
   CAREER_UPDATE: 'CAREER_UPDATE',
+  START_CHALLENGE: 'START_CHALLENGE',
+  LEAVE_CHALLENGE: 'LEAVE_CHALLENGE',
+  CHALLENGE_GRADED: 'CHALLENGE_GRADED',
+  RESTORE_CHALLENGES: 'RESTORE_CHALLENGES',
 });
 
 /**
@@ -218,6 +222,21 @@ export const ACTIONS = Object.freeze({
  * @typedef {{type: 'ENTER_CAREER', career: import('../career/shop.js').Career}} EnterCareerAction
  * @typedef {{type: 'ENTER_SANDBOX'}} EnterSandboxAction
  * @typedef {{type: 'CAREER_UPDATE', career: import('../career/shop.js').Career}} CareerUpdateAction
+ */
+
+/**
+ * SANDBOX's challenges (challenges/challenges.js). START_CHALLENGE puts the challenge's
+ * car on the bench: a clean bench like a career car on the bay, full health, no pull
+ * and an undo history of its own, so undo cannot leave the challenge running on a car
+ * that is not its own. SANDBOX's saved pull stats and run log stay: they are the
+ * player's, not the bench's. LEAVE_CHALLENGE ends it and leaves the car where it is.
+ * CHALLENGE_GRADED keeps the last grade for HOME and ticks a pass. RESTORE_CHALLENGES
+ * merges the saved ticks in, for the same load race RESTORE_CAREER describes.
+ * @typedef {{type: 'START_CHALLENGE', id: string, car: StoreState}} StartChallengeAction
+ * @typedef {{type: 'LEAVE_CHALLENGE'}} LeaveChallengeAction
+ * @typedef {{type: 'CHALLENGE_GRADED', id: string, verdict: 'pass'|'partial'|'fail'|'unsafe',
+ *   results: import('../career/evaluate.js').CheckResult[]}} ChallengeGradedAction
+ * @typedef {{type: 'RESTORE_CHALLENGES', challenges: {passed: string[]}}} RestoreChallengesAction
  */
 
 /**
@@ -383,7 +402,8 @@ export const ACTIONS = Object.freeze({
  *   SetPresetPromptAction | SetEngineConfigPatchAction | ApplyPresetAction |
  *   ResetToStockAction | RepairEngineAction | BankPullAction | RestoreCareerAction |
  *   PinRunAction | UnpinRunAction | LiveStepAction | LivePatchAction | UndoAction |
- *   RedoAction | EnterCareerAction | EnterSandboxAction | CareerUpdateAction
+ *   RedoAction | EnterCareerAction | EnterSandboxAction | CareerUpdateAction |
+ *   StartChallengeAction | LeaveChallengeAction | ChallengeGradedAction | RestoreChallengesAction
  * } KnownStoreAction
  */
 
@@ -641,6 +661,9 @@ function baseReducer(state, action) {
           // screen with no dyno curve under it.
           result: null,
           pullScores: null,
+          // Another engine ends a challenge: its grade would be of a car that is not the challenge's.
+          challenge: null,
+          challengeGrade: null,
         },
       };
     }
@@ -707,6 +730,44 @@ function baseReducer(state, action) {
       if (sameCar || state.session.mode !== 'career') return { ...state, career };
       return onTheBay({ ...state, career }, career);
     }
+
+    case ACTIONS.START_CHALLENGE: {
+      if (state.session.mode !== 'sandbox') return state;
+      const car = action.car;
+      return {
+        ...state,
+        build: car.build,
+        tune: car.tune,
+        session: {
+          ...state.session,
+          result: null, pullScores: null, histogram: null, logFocusRpm: null, revealCount: 0,
+          health: { piston: 100, bearing: 100, valve: 100 },
+          mission: null, running: false, live: makeLiveState(),
+          // The challenge's own conditions: where its car lives, and nothing switched on.
+          env: car.session.env, faults: car.session.faults, liveAux: car.session.liveAux,
+          challenge: action.id, challengeGrade: null,
+        },
+        history: { past: [], future: [] },
+      };
+    }
+
+    case ACTIONS.LEAVE_CHALLENGE:
+      return { ...state, session: { ...state.session, challenge: null, challengeGrade: null } };
+
+    case ACTIONS.CHALLENGE_GRADED: {
+      if (state.session.challenge !== action.id) return state;
+      const passed = state.challenges.passed;
+      return {
+        ...state,
+        session: { ...state.session, challengeGrade: { id: action.id, verdict: action.verdict, results: action.results } },
+        challenges: action.verdict === 'pass' && !passed.includes(action.id)
+          ? { passed: [...passed, action.id] }
+          : state.challenges,
+      };
+    }
+
+    case ACTIONS.RESTORE_CHALLENGES:
+      return { ...state, challenges: { passed: [...new Set([...state.challenges.passed, ...action.challenges.passed])] } };
 
     case ACTIONS.REPAIR_ENGINE:
       return {
@@ -984,7 +1045,7 @@ function labelFor(action) {
 const SANDBOX_SESSION_FIELDS = [
   'result', 'runs', 'pinnedRunId', 'pullScores', 'histogram', 'logFocusRpm', 'health',
   'pullCount', 'bestScore', 'totalScore', 'mission', 'revealCount',
-  'env', 'faults', 'liveAux',
+  'env', 'faults', 'liveAux', 'challenge', 'challengeGrade',
 ];
 
 /** @param {object} obj @param {string[]} keys */
@@ -1020,6 +1081,8 @@ function onTheBay(state, career) {
       result: null, runs: [], pinnedRunId: null, pullScores: null, histogram: null, logFocusRpm: null,
       health: { piston: 100, bearing: 100, valve: 100 }, pullCount: 0, bestScore: 0, totalScore: 0,
       mission: null, revealCount: 0, running: false, live: makeLiveState(),
+      // A customer's car is never a sandbox challenge's.
+      challenge: null, challengeGrade: null,
       // A customer's car is worked on, and graded, in the standard shop: sea level,
       // a mild day, no faults the job did not bring, nothing switched on.
       env: fresh.session.env, faults: fresh.session.faults, liveAux: fresh.session.liveAux,
