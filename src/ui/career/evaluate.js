@@ -129,6 +129,57 @@ function check(c, ctx) {
 }
 
 /**
+ * @typedef {object} Grade
+ * @property {'pass'|'partial'|'fail'|'unsafe'} verdict
+ * @property {CheckResult[]} results
+ * @property {number} peakHp
+ * @property {number} score Tuning Score
+ * @property {number} health what one hard pull on the handed-back tune leaves of a healthy engine, 0-100
+ * @property {number} wearPerPull health points one hard pull costs the worst-worn component
+ * @property {boolean} damaged whether that wear is a tune destroying the engine (`DAMAGING_WEAR`)
+ */
+
+/**
+ * Grades a car against a list of checks on the simulator, and says what they add up
+ * to. Career's jobs (evaluateJob, below) and the sandbox's challenges
+ * (challenges/challenges.js) both grade through here; only the shop's side of it,
+ * the money and the customer, is career's alone.
+ *
+ * @param {Criterion[]} checks
+ * @param {import('./cars.js').CarSpec} carSpec the car as it came in: its conditions are
+ *   the ones it is graded in, and `untouched` checks compare against its tables
+ * @param {any} handedBack the store state: the car as handed back
+ * @returns {Grade}
+ */
+export function gradeChecks(checks, carSpec, handedBack) {
+  const delivered = customerCar(carSpec);
+  // Graded the same way for everyone: a full-throttle pull in the car's own
+  // conditions, whatever load, weather or switches the bench was last left on.
+  const d = delivered.session;
+  const state = { ...handedBack, session: { ...handedBack.session, loadKpa: 100, env: d.env, faults: d.faults, liveAux: d.liveAux } };
+  const r = simulateSweep(pullInputs(state).args);
+  const score = computeTuningScore(r).score;
+  let idleCache = null;
+  const idle = () => (idleCache ??= idleTest(state));
+  const results = checks.map((c) => check(c, { r, state, delivered, idle, score }));
+  // Judged on the calibration handed back, not on the pulls it took to find the fault:
+  // a customer's car often arrives doing damage (that is why it came in), and a
+  // diagnosis pull on it is not the shop's fault. What is the shop's fault is sending it
+  // home on a tune that is still wearing the engine out every time it is driven hard.
+  const wearPerPull = Math.max(r.wear?.piston ?? 0, r.wear?.bearing ?? 0, r.wear?.valve ?? 0);
+  const health = Math.max(0, 100 - wearPerPull);
+  const damaged = wearPerPull > DAMAGING_WEAR;
+  const failed = (kind) => results.filter((x) => x.check.kind === kind && !x.pass);
+  const unsafe = failed('safety').length > 0 || damaged;
+  const complaint = failed('complaint').length === 0;
+  const request = failed('request').length === 0;
+
+  /** @type {Grade['verdict']} */
+  const verdict = unsafe ? 'unsafe' : !complaint ? 'fail' : !request ? 'partial' : 'pass';
+  return { verdict, results, peakHp: r.peakHp, score, health, wearPerPull, damaged };
+}
+
+/**
  * @typedef {object} Verdict
  * @property {'pass'|'partial'|'fail'|'unsafe'} verdict
  * @property {CheckResult[]} results
@@ -142,37 +193,14 @@ function check(c, ctx) {
  */
 
 /**
- * Grades the car on the lift against the job.
+ * Grades the car on the lift against the job, and settles up.
  *
  * @param {Job} job
  * @param {any} handedBack the store state: the car as handed back
  * @returns {Verdict}
  */
 export function evaluateJob(job, handedBack) {
-  const delivered = customerCar(job.car);
-  // Graded the same way for everyone: a full-throttle pull in the customer's own
-  // conditions, whatever load, weather or switches the bench was last left on.
-  const d = delivered.session;
-  const state = { ...handedBack, session: { ...handedBack.session, loadKpa: 100, env: d.env, faults: d.faults, liveAux: d.liveAux } };
-  const r = simulateSweep(pullInputs(state).args);
-  const score = computeTuningScore(r).score;
-  let idleCache = null;
-  const idle = () => (idleCache ??= idleTest(state));
-  const results = job.checks.map((c) => check(c, { r, state, delivered, idle, score }));
-  // Judged on the calibration handed back, not on the pulls it took to find the fault:
-  // a customer's car often arrives doing damage (that is why it came in), and a
-  // diagnosis pull on it is not the shop's fault. What is the shop's fault is sending it
-  // home on a tune that is still wearing the engine out every time it is driven hard.
-  const wearPerPull = Math.max(r.wear?.piston ?? 0, r.wear?.bearing ?? 0, r.wear?.valve ?? 0);
-  const health = Math.max(0, 100 - wearPerPull);
-  const damaged = wearPerPull > DAMAGING_WEAR;
-  const failed = (kind) => results.filter((x) => x.check.kind === kind && !x.pass);
-  const unsafe = failed('safety').length > 0 || damaged;
-  const complaint = failed('complaint').length === 0;
-  const request = failed('request').length === 0;
-
-  /** @type {Verdict['verdict']} */
-  const verdict = unsafe ? 'unsafe' : !complaint ? 'fail' : !request ? 'partial' : 'pass';
+  const { verdict, results, peakHp, score, health, wearPerPull, damaged } = gradeChecks(job.checks, job.car, handedBack);
   const repair = damaged ? Math.round(wearPerPull * 60) : 0;
   const quality = verdict === 'pass' ? 1 + Math.max(0, score - 90) / 100 : 1;
   const pay = verdict === 'pass' ? Math.round(job.pay * quality)
@@ -185,5 +213,5 @@ export function evaluateJob(job, handedBack) {
     : verdict === 'partial' ? 'It’s better, and I’ll pay for what you did, but it isn’t everything I asked for.'
       : verdict === 'unsafe' ? (damaged ? 'Something in the engine sounds wrong now. I’m not paying for this.' : 'My friend looked at your log. You were going to send me home with that?')
         : job.hint;
-  return { verdict, results, pay, repair, rep, peakHp: r.peakHp, score, health, line };
+  return { verdict, results, pay, repair, rep, peakHp, score, health, line };
 }
