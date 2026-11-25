@@ -75,6 +75,7 @@ import { FuelSystemScreen } from './screens/build/FuelSystemScreen.jsx';
 import { InductionScreen } from './screens/build/InductionScreen.jsx';
 import { DragScreen, dragSignature } from './screens/drag/DragScreen.jsx';
 import { HealthScreen } from './screens/dash/HealthScreen.jsx';
+import { ChallengesScreen } from './screens/dash/ChallengesScreen.jsx';
 import { LearnScreen } from './screens/dash/LearnScreen.jsx';
 import { RealCarScreen } from './screens/dash/RealCarScreen.jsx';
 import { LiveScreen } from './screens/dash/LiveScreen.jsx';
@@ -1494,6 +1495,7 @@ export function EcuLabApp() {
               overallHealth={overallHealth} needsMafRecal={needsMafRecal}
             />
             <LearnScreen active={dashSection === 'learn'} onToggle={toggleDashSection} />
+            <ChallengesScreen active={dashSection === 'challenges'} onToggle={toggleDashSection} />
             <RealCarScreen active={dashSection === 'realcar'} onToggle={toggleDashSection} />
           </div>
         )}
