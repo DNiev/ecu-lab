@@ -1,0 +1,22 @@
+/* The challenge bar: CareerBar's place and shape, in the accent colour rather than the
+   job ticket's warning colour, because a challenge is a goal rather than a fault. */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-sm);
+  margin: var(--sp-md) var(--sp-xl) 0;
+  padding: var(--sp-xs) var(--sp-md) var(--sp-xs) var(--sp-lg);
+  border: 1px solid var(--acc);
+  border-radius: var(--r-md);
+  background: var(--acc-bg);
+  box-shadow: 0 6px 18px rgba(var(--shadow-rgb), 0.35);
+}
+
+.icon { flex-shrink: 0; color: var(--acc-ink); }
+.tag { flex-shrink: 0; font-size: var(--fs-micro); font-weight: 800; letter-spacing: 0.14em; color: var(--acc-ink); }
+.title { flex: 1; min-width: 0; font-size: var(--fs-base); font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
