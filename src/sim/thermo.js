@@ -8,7 +8,7 @@
  */
 
 import {
-  AMBIENT_K, BARO_KPA, COMP_ISEN_EFF, GAMMA_EXP, IC_EFFECTIVENESS, PSI_TO_KPA,
+  AMBIENT_K, BARO_KPA, COMP_ISEN_EFF, GAMMA_EXP, IC_EFFECTIVENESS, PSI_TO_KPA, R_AIR,
 } from './constants.js';
 import { COEFF } from './coefficients.js';
 import { clamp } from './math.js';
@@ -26,8 +26,9 @@ const R_UNIVERSAL = 8.314462;
  * @param {number} boostPsi gauge boost pressure, psi
  * @param {boolean} intercooler whether an intercooler is fitted
  * @param {{ambientK?: number, baroKpa?: number}} [env] ambient conditions
- * @param {number} [isenEff] the compressor's adiabatic efficiency, for a supercharger;
- *   absent, the turbo's fixed polytropic figure
+ * @param {number} [isenEff] the compressor's isentropic efficiency where it is running: a
+ *   supercharger's own, or a turbo's off its map (`chargeHeatEff`); absent, the fixed
+ *   polytropic `COMP_ISEN_EFF`
  * @returns {number} charge temperature, K
  */
 export function chargeTempK(boostPsi, intercooler, env, isenEff = null) {
@@ -35,9 +36,8 @@ export function chargeTempK(boostPsi, intercooler, env, isenEff = null) {
   const baroKpa = env?.baroKpa ?? BARO_KPA;
   if (boostPsi <= 0) return ambientK;
   const pressureRatio = (baroKpa + boostPsi * PSI_TO_KPA) / baroKpa;
-  // Isentropic compression, degraded by the compressor's efficiency. The turbo keeps the
-  // one fixed efficiency it always had (see docs/accuracy.md); a supercharger passes its
-  // own, which is how a Roots blower heats the charge more than a twin-screw at equal boost.
+  // Isentropic compression, degraded by the compressor's efficiency (Watson & Janota; Heywood
+  // eq.
   const tCompressed = isenEff == null
     ? ambientK * Math.pow(pressureRatio, GAMMA_EXP / COMP_ISEN_EFF)
     : ambientK * (1 + (Math.pow(pressureRatio, GAMMA_EXP) - 1) / isenEff);
@@ -286,6 +286,23 @@ export function productsPerKgCharge(phi, fuel) {
   return /** @type {{CO2: number, CO: number, H2O: number, H2: number, O2: number, N2: number, phi: number, stoich: number}} */ ({ ...out, phi, stoich: fuel.stoich });
 }
 
+/**
+ * Molar expansion: moles of burned products over moles of the unburned charge (air and fuel
+ * vapour) they came from, per kg of charge.
+ * @param {{CO2: number, CO: number, H2O: number, H2: number, O2: number, N2: number, phi?: number, stoich?: number}} pr
+ * @returns {number} products' moles over the charge's, about 1.04-1.12
+ */
+export function molarExpansion(pr) {
+  const phi = pr.phi ?? 1;
+  const stoich = pr.stoich ?? COEFF.STOICH_GASOLINE;
+  const e = clamp((COEFF.STOICH_GASOLINE - stoich) / (COEFF.STOICH_GASOLINE - COEFF.STOICH_ETHANOL), 0, 1);
+  const fuelShare = 1 / (1 + stoich / Math.max(0.05, phi));
+  const fuelMolarG = 1 / ((1 - e) / COEFF.GASOLINE_MOLAR_G + e / COEFF.ETHANOL_MOLAR_G);
+  const reactantMol = ((1 - fuelShare) * 1000) / COEFF.AIR_MOLAR_G + (fuelShare * 1000) / fuelMolarG;
+  const productMol = pr.CO2 + pr.CO + pr.H2O + pr.H2 + pr.O2 + pr.N2;
+  return productMol / reactantMol;
+}
+
 /** ln Kp at a temperature, linear in 1/T between the tabulated points (ln Kp is near-linear in 1/T). */
 const lnKpAt = (table, tK, T = COEFF.DISSOC_T_K) => {
   const inv = 1 / tK;
@@ -446,3 +463,53 @@ export function exhaustTempK({ chargeIndex, lambda, knockRetardDeg = 0 }) {
  * ends up with three exhaust temperatures.
  */
 export const INDUCTION_REF_EXHAUST_K = exhaustTempK({ chargeIndex: 1, lambda: 1 });
+
+/**
+ * Density of the charge from the ideal gas law, rho = p / (R T): what each litre of cylinder
+ * can hold at this manifold pressure and temperature.
+ * @param {number} pressureKpa absolute
+ * @param {number} tempK
+ * @returns {number} kg/m³
+ */
+export function airDensityKgM3(pressureKpa, tempK) {
+  return (pressureKpa * 1000) / (R_AIR * tempK);
+}
+
+/**
+ * Volumetric efficiency measured from the air the engine drew in: the air in each cylinder
+ * over the air a cylinder would hold at the manifold's pressure and temperature. What a tuner
+ * calls VE when it is worked out from a logged MAF.
+ * @param {{airMgPerCyl: number, mapKpa: number, chargeK: number, cylL: number}} input
+ * @returns {number} percent
+ */
+export function measuredVePct({ airMgPerCyl, mapKpa, chargeK, cylL }) {
+  return ((airMgPerCyl / 1e6) / (airDensityKgM3(mapKpa, chargeK) * (cylL / 1000))) * 100;
+}
+
+/** kg/kWh in one lb/hp·h. */
+export const KG_KWH_PER_LB_HPH = 0.608277;
+
+/**
+ * Brake thermal efficiency from brake specific fuel consumption and the fuel's lower heating
+ * value: the share of the fuel's energy that reaches the crank, 3.6 MJ/kWh over the fuel
+ * energy each kWh took.
+ * @param {number} bsfcLbHpH lb/hp·h
+ * @param {number} lhvJPerKg the fuel's lower heating value (`OCTANE_OPTS` lhv)
+ * @returns {number} 0-1
+ */
+export function brakeThermalEfficiency(bsfcLbHpH, lhvJPerKg) {
+  return 3.6e6 / (Math.max(0.05, bsfcLbHpH) * KG_KWH_PER_LB_HPH * lhvJPerKg);
+}
+
+/**
+ * The adiabatic efficiency the charge is heated at: a supercharger's own, a turbo
+ * compressor's off its map at this point, or none (no boost, or no map to read: the
+ * fixed `COMP_ISEN_EFF` in `chargeTempK`).
+ * @param {{blower?: {boostPsi: number, eta: number}|null, boostPsi: number, compressorEff?: number|null}} input
+ * @returns {number|undefined}
+ */
+export function chargeHeatEff({ blower = null, boostPsi, compressorEff = null }) {
+  if (blower && blower.boostPsi > 0) return blower.eta;
+  if (!blower && boostPsi > 0 && compressorEff != null && compressorEff > 0) return compressorEff;
+  return undefined;
+}
