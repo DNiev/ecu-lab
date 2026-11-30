@@ -11,6 +11,8 @@
  * each screen once, in the order the text first names it.
  */
 
+import { groupByCause } from './fixOrder.js';
+
 /**
  * Longest names first, so "BUILD → FUEL SYSTEM" is not read as a shorter match. The two
  * bare "On TIMING" / "On AFR" forms are older pull-log wording for the spark and fuel
@@ -21,6 +23,10 @@
 const SCREENS = [
   { re: /\bBUILD (?:→|›|>) FUEL SYSTEM\b/, tab: 'build', section: 'fuel', label: 'BUILD › FUEL SYSTEM' },
   { re: /\bBUILD (?:→|›|>) INDUCTION\b/, tab: 'build', section: 'induction', label: 'BUILD › INDUCTION' },
+  // The short block, the head and cam, and the ignition parts are on BUILD's Engine page.
+  { re: /\bBUILD (?:→|›|>) SHORT BLOCK\b/, tab: 'build', section: 'engine', label: 'BUILD › SHORT BLOCK' },
+  { re: /\bBUILD (?:→|›|>) HEADS AND CAM\b/, tab: 'build', section: 'engine', label: 'BUILD › HEADS AND CAM' },
+  { re: /\bBUILD (?:→|›|>) IGNITION\b/, tab: 'build', section: 'engine', label: 'BUILD › IGNITION' },
   { re: /\bBUILD (?:→|›|>) ENGINE\b/, tab: 'build', section: 'engine', label: 'BUILD › ENGINE' },
   { re: /\bBUILD (?:→|›|>) EXHAUST\b/, tab: 'build', section: 'exhaust', label: 'BUILD › EXHAUST' },
   { re: /\bTUNE (?:→|›|>) AIRFLOW\b/, tab: 'tune', section: 'airflow', label: 'TUNE › AIRFLOW' },
@@ -50,15 +56,17 @@ export function fixLinks(text) {
 }
 
 /**
- * How many of a pull's events send the player to each TUNE page.
+ * How many of a pull's causes send the player to each TUNE page.
  *
- * @param {{fix?: string}[]} events
+ * @param {{type: string, fix?: string, rpmStart?: number, rpmEnd?: number}[]} events
  * @returns {Record<string, number>} TUNE section id → event count
  */
 export function tuneAttention(events) {
   /** @type {Record<string, number>} */
   const counts = {};
-  for (const e of events ?? []) {
+  // Causes, not symptoms: a symptom clears with its cause's fix (fixOrder.js
+  // `groupByCause`), so counting it would point the player at its screen too.
+  for (const { root: e } of groupByCause(events ?? [])) {
     for (const l of fixLinks(e.fix)) {
       if (l.tab === 'tune') counts[l.section] = (counts[l.section] ?? 0) + 1;
     }

@@ -114,7 +114,9 @@ export const JOBS = [
     car: { preset: 'vq35de-revup', build: withMods({ headers: true, exhaust: true }) },
     needs: {}, minRep: 0, pay: 450, rep: 7,
     checks: [
-      { type: 'mixture', kind: 'complaint', pct: 5, label: 'On target at full throttle, all the way to redline' },
+      // Within 2%, where a professional holds full-throttle mixture: headers change the
+      // engine's breathing by a few percent, not a gross amount.
+      { type: 'mixture', kind: 'complaint', pct: 2, label: 'On target at full throttle, all the way to redline' },
       ...SAFE, IDLES,
     ],
     hint: 'Much better through the middle, but right at the top before the limiter it still goes lean on my gauge.',
@@ -126,7 +128,8 @@ export const JOBS = [
     says: 'Since another shop “tuned” it, the idle goes up and down like crazy, and twice it’s just died pulling up to a light.',
     wants: 'I just want it to idle like a normal car again.',
     work: ['Diagnose the idle', 'Correct the calibration'],
-    car: { preset: 'vq35hr', tune: (t) => ({ ecu: { ...t.ecu, idle: { ...t.ecu.idle, damp: 0.005 } } }) },
+    // The other shop turned the idle controller's gains up fourfold and its damping down.
+    car: { preset: 'vq35hr', tune: (t) => ({ ecu: { ...t.ecu, idle: { ...t.ecu.idle, damp: 0.005, gainUp: t.ecu.idle.gainUp * 4, gainDown: t.ecu.idle.gainDown * 4 } } }) },
     needs: { training: ['idle'] }, minRep: 0, pay: 350, rep: 6,
     checks: [
       { type: 'idle', kind: 'complaint', swing: 60, offset: 60, label: 'Idles steadily, on its target, without stalling' },
@@ -164,7 +167,9 @@ export const JOBS = [
     needs: { equipment: ['flex'] }, minRep: 20, pay: 800, rep: 9,
     checks: [
       { type: 'events', kind: 'complaint', types: ['injscale', 'rich'], label: 'Fuelling right for the injectors and the fuel' },
-      { type: 'mixture', kind: 'complaint', pct: 6, label: 'Full-throttle mixture where it should be' },
+      // Injectors told to the ECU and the fuelling corrected from the log on E85 land within
+      // about 1.5% (tests/careerFixes.js 'e85'); the injector size alone leaves it 7% lean.
+      { type: 'mixture', kind: 'complaint', pct: 5, label: 'Full-throttle mixture where it should be' },
       ...SAFE, IDLES,
     ],
     hint: 'Still bucks a little and I can still smell it. Something about the fuel is still off.',
@@ -191,7 +196,10 @@ export const JOBS = [
     says: 'Bolted a turbo kit on: 8 psi, intercooler, bigger injectors. The kit said the ECU would “adapt”. It pulls hard, then it rattles and goes flat.',
     wants: 'I want to use the boost, but I don’t want to blow it up.',
     work: ['Turbo kit already fitted, injectors already scaled', 'Road test and tune for boost'],
-    car: { preset: null, build: (b) => ({ turboOn: true, boostCurve: [0, 0, 3, 6, 8, 8, 8, 7], injIdx: 2, ecuInjectorCc: 550, octaneIdx: 1, mods: { ...b.mods, intercooler: true } }) },
+    // On 91, as most kit cars are run: with the knock model anchored to real calibrations, the
+    // naturally aspirated timing through an intercooler is safe on 93 at 8 psi; at 9 psi on 91 it
+    // knocks by about 1.5 degrees, the rattle Sam hears, which fuel alone does not take out.
+    car: { preset: null, build: (b) => ({ turboOn: true, boostCurve: [0, 0, 4, 7, 9, 9, 9, 8], injIdx: 2, ecuInjectorCc: 550, octaneIdx: 0, mods: { ...b.mods, intercooler: true } }) },
     needs: { training: ['spark'] }, minRep: 45, pay: 1600, rep: 14,
     checks: [
       { type: 'events', kind: 'complaint', types: ['knock', 'knockprot'], label: 'No rattle under boost' },
@@ -226,7 +234,9 @@ export const JOBS = [
     says: 'Supercharger’s on with the small pulley, intercooled, injectors sized for it. It’s on the old tune and it rattles. I have a track weekend in two weeks.',
     wants: '330 at the wheels, and it has to survive the whole weekend. No knock, no heat, no drama.',
     work: ['Supercharger kit already fitted and injectors scaled', 'Dyno tune for power and reliability'],
-    car: { preset: null, build: (b) => ({ blowerId: 'm90', blowerRatio: 1.6, octaneIdx: 1, injIdx: 2, ecuInjectorCc: 550, mods: { ...b.mods, intercooler: true } }) },
+    // The small pulley (1.75) on 91: knocks on the old tune, as Rae hears. (On 93 at 1.6 the knock
+    // model anchored to real calibrations finds the old tune safe, and the job paid for nothing.)
+    car: { preset: null, build: (b) => ({ blowerId: 'm90', blowerRatio: 1.75, octaneIdx: 0, injIdx: 2, ecuInjectorCc: 550, mods: { ...b.mods, intercooler: true } }) },
     needs: { training: ['spark'], equipment: ['dyno', 'egt'] }, minRep: 130, pay: 3200, rep: 22,
     checks: [
       // 380 before October 2026, when friction rose with speed as GM's measured friction
