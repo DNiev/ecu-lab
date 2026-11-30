@@ -10,10 +10,11 @@
  * physics layer testable in plain Node.
  */
 
-import { DRIVETRAIN_EFF, INJ_DEADTIME_MS, KELVIN_OFFSET } from './constants.js';
+import { STOCK_EXHAUST_DIA_IN } from './hardware.js';
+import { DRIVETRAIN_EFF, INJ_DEADTIME_MS, KELVIN_OFFSET, MIXTURE_TOLERANCE_PCT } from './constants.js';
 import { COEFF } from './coefficients.js';
 import {
-  cycleInputsFor, cylinderVolumeM3, knockLimitedSpark, mbtFromBurn, paToBar, runCycle, trappedAirGrams,
+  cycleInputsFor, cylinderVolumeM3, knockLimitedSpark, lateSparkQuench, mbtFromBurn, paToBar, runCycle, trappedAirGrams,
 } from './cycle.js';
 import { ECU_COEFF } from './ecu/ecuCoefficients.js';
 import { exhaustManifoldKpa, rubbingFmepPa, pumpingFmepPa } from './friction.js';
@@ -22,13 +23,18 @@ import { bestPowerAfr } from './manifold.js';
 import { clamp } from './math.js';
 import { OPEN_LOOP_KPA, effectiveMafFactor } from './tables.js';
 import { N2O, N2O_AIR_EQUIV, chargeWithNitrousK, perCylinderEvent } from './nitrous.js';
-import { chargeTempK, exhaustTempK } from './thermo.js';
+import { chargeHeatEff, chargeTempK, exhaustTempK } from './thermo.js';
 
 /**
  * @typedef {object} PointInput
+ * @property {boolean} [traceCycle] return the closed cycle's pressure trace as `cycleTrace`
+ * @property {number|null} [compressorEff] a turbo compressor's adiabatic efficiency at this
+ *   point, off its map (`solveInduction`); the charge is heated at it
  * @property {number} rpm engine speed
  * @property {number} mapKpa manifold absolute pressure, kPa
  * @property {number} boostPsi gauge boost, psi
+ * @property {number|null} [exhaustDia] the exhaust pipe fitted, inches: what the exhaust
+ *   system after the ports costs in back-pressure (friction.js `exhaustManifoldKpa`)
  * @property {number} veVal the ECU's VE table value at this point, percent — what the
  *   ECU BELIEVES the cylinder filling is. Drives the fuel calculation.
  * @property {number} [veActualVal] TRUE cylinder filling at this point, percent — what
@@ -68,6 +74,9 @@ import { chargeTempK, exhaustTempK } from './thermo.js';
  *   limit exactly — and the result is identical to before the ECU layer existed.
  * @property {{intakeAdvDeg?: number, exhaustRetDeg?: number}|null} [cam] cam phaser positions
  *   to solve the cycle at when there is no `ecu` context; the ECU's own win when there is
+ * @property {{ringLeakFrac: number, cylLossFrac: number, deadFrac: number}|null} [wear] what the
+ *   engine's worn parts do (damage.js `wearEffects`): charge lost past the rings and a
+ *   burnt valve, and cylinders that no longer fire
  */
 
 /**
@@ -86,9 +95,14 @@ import { chargeTempK, exhaustTempK } from './thermo.js';
  *   through the injectors; negative takes fuel out
  * @property {number} [sensedMapKpa] manifold pressure as the ECU's MAP sensor reports it
  * @property {number} [sensedIatK] charge temperature as the ECU's IAT sensor reports it
- * @property {'blend'|'sd'|'maf'} [airModel] how the ECU works out air mass. `blend` is the
+ * @property {'blend'|'sd'|'maf'|'alphan'} [airModel] how the ECU works out air mass. `blend` is the
  *   original model: speed-density from the VE table, with the MAF's error feeding the
- *   trims. `sd` is pure speed-density. `maf` fuels from the MAF reading and ignores VE
+ *   trims. `sd` is pure speed-density. `maf` fuels from the MAF reading and ignores VE.
+ *   `alphan` reads VE by throttle opening and runs the air sum on barometric pressure
+ * @property {number} [ecuLoadKpa] the load the ECU read its tables by, when it is not the
+ *   MAP sensor (alpha-N: the throttle opening as a share of 101.3 kPa)
+ * @property {number} [airSumKpa] the pressure the ECU's air sum runs on, when it is not
+ *   the MAP sensor (alpha-N: the barometric pressure)
  * @property {number} [mafNetFactor] the MAF's total reading error after the ECU's own
  *   transfer-function correction, as a multiplier on true airflow
  * @property {number} [openLoopKpa] MAP above which the ECU stops trimming
@@ -135,8 +149,9 @@ export function evaluatePoint(input) {
   const {
     rpm, mapKpa, boostPsi, veVal, veActualVal, timingVal, afrCommanded,
     fuel, mods, mafScalar, mafErrorBase,
-    injectorCc, ecuInjectorCc, derived, compressor, turbine = null,
-    empKpa: empOverride, wastegateRelief = 0, ecu: E = null, blower = null, nitrous = null, cam = null,
+    injectorCc, ecuInjectorCc, derived, compressor, turbine = null, traceCycle = false, compressorEff = null,
+    empKpa: empOverride, wastegateRelief = 0, ecu: E = null, blower = null, nitrous = null, cam = null, wear = null,
+    exhaustDia = null,
   } = input;
   // A port kit on a direct-injected engine carries this share of the fuel; the direct
   // injectors carry the rest. Zero without a kit, and zero off boost on factory staging.
@@ -148,7 +163,9 @@ export function evaluatePoint(input) {
   // A supercharger brings its own compressor: its ceiling and its efficiency, which set
   // how hot the charge arrives. Without one, the turbo's compressor as always.
   const compressorOver = blower ? false : boostPsi > compressor.boostCeiling;
-  const isenEff = blower && blower.boostPsi > 0 ? blower.eta : undefined;
+  // The charge is heated at the compressor's own efficiency where this point sits: a
+  // supercharger's, or a turbo's off its map (solveInduction's compressorEff).
+  const isenEff = chargeHeatEff({ blower, boostPsi, compressorEff });
   const chargeK = E ? chargeTempK(boostPsi, mods.intercooler, E.env, isenEff) : chargeTempK(boostPsi, mods.intercooler, undefined, isenEff);
   const chargeC = chargeK - KELVIN_OFFSET;
 
@@ -191,7 +208,7 @@ export function evaluatePoint(input) {
     ? airChargeG
     : trappedAirGrams({
       veActual: veVal,
-      mapKpa: E?.sensedMapKpa ?? mapKpa,
+      mapKpa: E?.airSumKpa ?? E?.sensedMapKpa ?? mapKpa,
       chargeK: E?.sensedIatK ?? chargeK,
       sweptM3: vCylM3,
     });
@@ -199,8 +216,9 @@ export function evaluatePoint(input) {
   const mafGps = (airChargeG * derived.cyl * (rpm / 2)) / 60;
 
   // --- MAF error / fuel trim. Open loop above OPEN_LOOP_KPA (near WOT).
-  const netFactor = airModel === 'sd' ? 1 : (E?.mafNetFactor ?? mafErrorBase * mafScalar);
-  const ecuMapKpa = E?.sensedMapKpa ?? mapKpa;
+  const netFactor = airModel === 'sd' || airModel === 'alphan' ? 1 : (E?.mafNetFactor ?? mafErrorBase * mafScalar);
+  // Open loop starts at a LOAD: manifold pressure, or on alpha-N the throttle opening.
+  const ecuMapKpa = E?.ecuLoadKpa ?? E?.sensedMapKpa ?? mapKpa;
   const openLoop = ecuMapKpa >= (E?.openLoopKpa ?? OPEN_LOOP_KPA);
   const effFactor = E ? ecuTrimmedFactor(netFactor, openLoop, E) : effectiveMafFactor(netFactor, mapKpa);
   const trimPct = (effFactor - 1) * 100;
@@ -274,6 +292,7 @@ export function evaluatePoint(input) {
   const empKpa = empOverride ?? exhaustManifoldKpa({
     turboOn: !!mods.turboFitted, exhaustFlowKgS, exhaustK: turbineInletK,
     turbine, wastegateRelief, ...(E?.env?.baroKpa ? { baroKpa: E.env.baroKpa } : {}),
+    pipeDiaIn: exhaustDia ?? STOCK_EXHAUST_DIA_IN, mods,
   });
 
   // --- THE CYCLE ITSELF. Everything from here is read off an integrated pressure
@@ -292,9 +311,14 @@ export function evaluatePoint(input) {
       ...(evapInCylinder != null ? { evapInCylinder } : {}),
     }
     : derived;
+  // A worn engine burns less than it breathes: part of every cylinder's charge, air and
+  // fuel alike, leaves past worn rings before it burns. The breather returns it to the
+  // intake, so the MAF and the wideband above see the mixture as it was metered.
+  const held = wear ? 1 - wear.ringLeakFrac : 1;
   const cyc = cycleInputsFor({
     rpm, mapKpa, empKpa, intakeK: cylChargeK,
-    airChargeG, burnedFuelG, fuelMassG: totalFuelG, lambda: lambdaActual, fuel,
+    airChargeG: airChargeG * held, burnedFuelG: burnedFuelG * held, fuelMassG: totalFuelG * held,
+    lambda: lambdaActual, fuel,
     ...(n2o ? { n2oG: n2o.n2oG, kitFuelG: n2o.fuelG } : {}),
     // Cam phasers move intake valve close, and with it effective compression: the ECU's
     // own phaser position when it is running, else the position the caller states (the
@@ -307,17 +331,39 @@ export function evaluatePoint(input) {
   // any of them. This is what the ECU's knock control is protecting against.
   const threshold = knockLimitedSpark(cyc);
   const margin = threshold - timingVal;
+  // The knock limit this point would have with the mixture its AFR table asks for: the same
+  // air, the same cycle, the table's fuel. Only where the engine missed the table by more
+  // than the tolerance, and never on the spray (its fuel is the kit's). Once the fuelling is
+  // fixed this is the limit the cells meet, so the spark a pull asks for is set from the
+  // lower of the two: the log and TUNE both read it from here (advisors.js pullCellLimits).
+  const lambdaTable = afrCommanded / 14.7;
+  const thresholdAtTable = !n2o && lambdaTable > 0 && Math.abs(lambdaActual / lambdaTable - 1) * 100 > MIXTURE_TOLERANCE_PCT
+    ? knockLimitedSpark(cycleInputsFor({
+      rpm, mapKpa, empKpa, intakeK: cylChargeK,
+      airChargeG: airChargeG * held,
+      burnedFuelG: Math.min(airChargeG / (lambdaTable * fuel.stoich), airChargeG / fuel.stoich) * held,
+      fuelMassG: (airChargeG / (lambdaTable * fuel.stoich)) * held,
+      lambda: lambdaTable, fuel,
+      derived: cycDerived, ...(E?.cam ? { cam: E.cam } : cam ? { cam } : {}),
+    }))
+    : null;
   const knockPull = E?.knock ? ecuKnockRetard(margin, E.knock) : (margin < 0 ? Math.min(COEFF.MAX_KNOCK_RETARD, -margin) : 0);
   const usedTiming = timingVal - knockPull;
 
-  const cycle = runCycle({ ...cyc, sparkBtdc: usedTiming });
+  const cycle = runCycle({ ...cyc, sparkBtdc: usedTiming, trace: traceCycle });
   const mbtIdeal = mbtFromBurn(cyc.burnDeg, cyc.flameDevDeg);
   // Events that did not burn: the ECU cutting them (limiter, protection, traction) and
   // the cylinder failing to light (a spark too weak for the pressure, or a mixture
   // outside what a flame will cross). Both cost the whole event's work.
   const ign = E ? ignitionState({ cyc, usedTiming, lambda: lambdaActual, E }) : null;
   const deadFrac = ign ? clamp((E.cutFrac ?? 0) + (1 - (E.cutFrac ?? 0)) * ign.misfireFrac, 0, 1) : 0;
-  const imepPa = cycle.imepGrossPa * (1 - deadFrac);
+  // A spark well after TDC leaves part of every firing charge unburned at EVO: it does no
+  // work, and it lights in the manifold (below).
+  const quench = lateSparkQuench(usedTiming);
+  // A burnt valve's cylinder: the work its leak costs, or all of it once it stops firing.
+  const wearDead = wear?.deadFrac ?? 0;
+  const cylLoss = wear?.cylLossFrac ?? 0;
+  const imepPa = cycle.imepGrossPa * (1 - quench) * (cylLoss > 0 ? (1 - deadFrac) * (1 - cylLoss) : 1 - deadFrac);
 
   // The engine must pay for its own rubbing friction, and for the gas-exchange loop.
   // Pumping is exhaust manifold pressure minus intake: a loss when throttled, and
@@ -327,6 +373,7 @@ export function evaluatePoint(input) {
   // A supercharger is driven off the crank, so the power it takes to compress the air is
   // a load on the engine like friction: FMEP = power ÷ (displacement × firing rate).
   const blowerPa = blower ? blower.driveW / ((derived.displacementL / 1000) * (rpm / 120)) : 0;
+  // Wiped bearings rub: friction like any other.
   const fmepPa = rubbingPa + pmepPa + blowerPa;
   const bmepPa = imepPa - fmepPa;
 
@@ -345,7 +392,8 @@ export function evaluatePoint(input) {
   // --- MECHANICAL LOAD. Torque is what the engine gives you; peak cylinder pressure is
   // what it costs the metal. Both come off the same trace, so they cannot disagree.
   const peakPressure = paToBar(cycle.peakPressurePa);
-  const pressureRisk = peakPressure > COEFF.PEAK_PRESSURE_LIMIT_BAR;
+  const pressureLimitBar = derived.peakPressureLimitBar ?? COEFF.PEAK_PRESSURE_LIMIT_BAR;
+  const pressureRisk = peakPressure > pressureLimitBar;
 
   // The CYCLE's own answer — the burned zone at exhaust valve open, blown down to the
   // manifold. Retard shows up here for the real reason rather than a per-degree
@@ -353,6 +401,11 @@ export function evaluatePoint(input) {
   // and the gas leaves hotter. `exhaustTempK` survives only where an answer is needed
   // BEFORE the cycle can run — the turbine backpressure the cycle itself depends on.
   let egtC = cycle.exhaustK - KELVIN_OFFSET;
+  // Charge still burning when the exhaust valve opens finishes in the manifold: its heat
+  // reaches the turbine and the cats, not the piston (the cycle stopped counting work at
+  // EVO). Nil near MBT; the whole point of an overrun burble, spark set far after TDC.
+  const lateBurn = (1 - deadFrac) * clamp((cycle.unburnedAtEvoFrac ?? 0) + quench, 0, 1);
+  if (lateBurn > 0.002) egtC += lateBurn * ECU_COEFF.AFTERBURN_RISE_C;
   if (ign && deadFrac > 0) {
     // A fuel-cut event pumps cool air through; a spark-cut or misfired one dumps a full
     // charge of fuel and air into a hot manifold, where it lights — the limiter's pops.
@@ -367,13 +420,16 @@ export function evaluatePoint(input) {
   // oil film off the bores, fouls plugs and costs power. Slower than knock, still damage.
   const richRisk = lambdaActual < COEFF.RICH_DAMAGE_LAMBDA && mapKpa >= 55;
   const valveRisk = leanRisk && boostPsi > 3;
-  const mafFlag = Math.abs(trimPct) > 8 && (mods.intake || mods.turboFitted);
+  // A MAF reading the air wrong by more than a professional's tolerance
+  // (MIXTURE_TOLERANCE_PCT) fuels the engine that far off.
+  const mafFlag = Math.abs(trimPct) > MIXTURE_TOLERANCE_PCT && (mods.intake || mods.turboFitted);
   const injMismatch = Math.abs(injectorCc / ecuInjectorCc - 1) > 0.05;
 
   // What only exists once the ECU is modelled. Kept out of the base record entirely when
   // it is not, so an ECU-less evaluation is the same record it always was, field for field.
   const ecuFields = E ? {
-    sensedMap: Number((E.sensedMapKpa ?? mapKpa).toFixed(0)),
+    sensedMap: Number((E.sensedMapKpa ?? mapKpa).toFixed(1)),
+    ...(E.ecuLoadKpa != null ? { ecuLoad: Number(E.ecuLoadKpa.toFixed(1)) } : {}),
     sensedIat: Number(((E.sensedIatK ?? chargeK) - KELVIN_OFFSET).toFixed(0)),
     fuelMass: Number((deliveredFuelG * 1000).toFixed(2)),
     fuelCmd: Number((fuelMassG * 1000).toFixed(2)),
@@ -399,7 +455,11 @@ export function evaluatePoint(input) {
     lambdaExhaust: Number((E.cutType === 'fuel' && (E.cutFrac ?? 0) > 0
       ? lambdaActual / Math.max(0.05, 1 - E.cutFrac) : lambdaActual).toFixed(3)),
     knockUnheard: Number(Math.max(0, -(margin + knockPull)).toFixed(2)),
-    misfire: Number((ign.misfireFrac * 100).toFixed(1)),
+    // Share of each event's charge lighting in the exhaust: fuel the flame had not reached
+    // at EVO, and whole unlit charges (a spark cut, a misfire) dumped into a hot manifold.
+    // What a listener hears as pops, and what heats the turbine and the cats.
+    afterfire: Number(clamp(lateBurn + (ign ? (E.cutType === 'spark' ? (E.cutFrac ?? 0) : 0) + (1 - (E.cutFrac ?? 0)) * ign.misfireFrac : 0), 0, 1).toFixed(3)),
+    misfire: Number(((wearDead > 0 ? 1 - (1 - ign.misfireFrac) * (1 - wearDead) : ign.misfireFrac) * 100).toFixed(1)),
     cutPct: Number(((E.cutFrac ?? 0) * 100).toFixed(0)),
     sparkKvNeed: Number(ign.kvNeeded.toFixed(1)),
     sparkKvHave: Number(ign.kvAvailable.toFixed(1)),
@@ -416,11 +476,13 @@ export function evaluatePoint(input) {
     afr: Number(actualAfr.toFixed(2)), afrCommanded: Number(afrCommanded.toFixed(2)),
     lambda: Number(lambdaActual.toFixed(3)),
     timing: Number(usedTiming.toFixed(1)), commandedTiming: Number(timingVal.toFixed(1)),
+    ...(traceCycle && cycle.trace ? { cycleTrace: cycle.trace } : {}),
     duty: Math.round(dutyPct), pw: Number(pulseWidthMs.toFixed(2)),
     maf: Number(mafGps.toFixed(1)), map: Number(mapKpa.toFixed(0)),
     iat: Number(chargeC.toFixed(0)), airCharge: Number(airChargeG.toFixed(3)),
     boostPsi: Number(boostPsi.toFixed(1)), trimPct: Number(trimPct.toFixed(1)),
     threshold: Number(threshold.toFixed(1)), margin: Number(margin.toFixed(1)),
+    ...(thresholdAtTable != null ? { thresholdAtTable: Number(thresholdAtTable.toFixed(1)) } : {}),
     chargeIndex: Number(chargeIndex.toFixed(3)),
     mbtIdeal: Number(mbtIdeal.toFixed(1)), openLoop,
     egt: Math.round(egtC),
@@ -444,7 +506,7 @@ export function evaluatePoint(input) {
     knockIntegral: Number(cycle.knockIntegral.toFixed(3)),
     endGasK: Math.round(cycle.peakEndGasK),
     knock: knockPull > 0, knockPull, fuelLimited, leanRisk, richRisk, valveRisk,
-    egtRisk, pressureRisk, mafFlag, compressorOver, injMismatch,
+    egtRisk, pressureRisk, ...(pressureRisk ? { pressureLimitBar } : {}), mafFlag, compressorOver, injMismatch,
     ...ecuFields,
     // Nitrous, only while it flows: what the jets are passing, what cooled the charge,
     // and the bottle behind them.
