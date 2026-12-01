@@ -1,0 +1,73 @@
+/* BUILD > Exhaust.
+ *
+ * `.list`/`.card*` below are carried over verbatim from the dissolved
+ * BoltonsScreen's stylesheet — `installed` is switched with a data attribute the
+ * same way HOME's screens switch theirs, and the card's `disabled` attribute is the
+ * accessibility signal, this is the visual one. */
+
+.label {
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.idealNote {
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--ink2);
+}
+
+
+/* Prose emphasis inside the ExpandableInfo panel. */
+.em { color: var(--ink); }
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card {
+  padding: 11px 13px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+}
+
+.card[data-installed='true'] {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+}
+
+.cardHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cardLabel {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cardLabel[data-installed='true'] { color: var(--ok); }
+
+.cardStatus {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--acc-ink);
+}
+
+.cardStatus[data-installed='true'] { color: var(--ok); }
+
+.cardBlurb {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ink2);
+}
+
+/* The header tubes and the catalyst: set apart from the parts list, each control with room. */
+.specs { display: flex; flex-direction: column; gap: 16px; margin: 16px 0 20px; }
