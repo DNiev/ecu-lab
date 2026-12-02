@@ -6,6 +6,31 @@ palette half shipped in #125. Career mode (#137) has since shipped a grader that
 exactly this for customer jobs, so challenges are a thin layer over it: no shop, no
 money, no reputation.
 
+## Merge order: held for the garage stack
+
+This branch is held as a draft until CaribouTuning's stack, #169 to #179, has merged.
+#175 removes the `dash` tab (HOME) and replaces the shell with the laptop (`desk/Desk.jsx`),
+so this branch's integration points have no call sites once the stack lands. A trial merge
+onto #179's head conflicts in 9 files. After the stack merges, the branch is ported, not
+merged as it stands:
+
+- **Where it lives.** Challenges become a SANDBOX-only laptop app: an entry in `DESK_APPS`,
+  hidden in CAREER the way `jobs` and `messages` are hidden in SANDBOX. The `dash/challenges`
+  route, its palette label and `ChallengesScreen` under `screens/dash/` go. So do the HOME
+  section tests in `tests/ui/dash-screens.test.jsx`.
+- **The bar.** ChallengeBar sits in Desk's children where CareerBar does, not in AppShell's
+  `banner` slot.
+- **Grading.** `gradeChecks` is split again from the stack's `evaluateJob`, which adds the
+  overrun test, grades on the engine's current health, and treats a failed engine as
+  `unsafe`.
+- **Targets.** The stack's physics moves every car. Its solutions were run on #179's head:
+  pump-gas V8 solved 352 of 360 whp, bolt-ons solved 322 of 325 whp, and big turbo hit 853 of
+  850 °C. Each of the five is re-measured from its solution. Bolt-ons is redesigned: its stock
+  car already makes 325 whp as delivered.
+
+The store, storage, reducer actions and challenge data carry over unchanged, apart from the
+conflicts.
+
 ## Decisions
 
 - **A challenge brings its own car.** Each names a preset (with any hardware changes),
