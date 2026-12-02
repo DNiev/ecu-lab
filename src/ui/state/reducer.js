@@ -587,9 +587,15 @@ function baseReducer(state, action) {
         build: { ...state.build, presetPrompt: action.value },
       };
 
-    case ACTIONS.SET_ENGINE_CONFIG_PATCH:
+    case ACTIONS.SET_ENGINE_CONFIG_PATCH: {
+      // Layout, bore and stroke make a different engine, which ends a challenge as APPLY_PRESET
+      // does; compression, cam, redline and the rest are parts a builder fits to this one.
+      const newEngine = 'configuration' in action.patch || 'bore' in action.patch || 'stroke' in action.patch;
       return {
         ...state,
+        session: newEngine && (state.session.challenge || state.session.challengeGrade)
+          ? { ...state.session, challenge: null, challengeGrade: null }
+          : state.session,
         build: {
           ...state.build,
           engineConfig: { ...state.build.engineConfig, ...action.patch },
@@ -598,6 +604,7 @@ function baseReducer(state, action) {
           presetId: null,
         },
       };
+    }
 
     case ACTIONS.APPLY_PRESET: {
       const p = action.preset;
@@ -732,7 +739,7 @@ function baseReducer(state, action) {
     }
 
     case ACTIONS.START_CHALLENGE: {
-      if (state.session.mode !== 'sandbox') return state;
+      if (state.session.mode !== 'sandbox' || state.session.running) return state;
       const car = action.car;
       return {
         ...state,
@@ -766,8 +773,13 @@ function baseReducer(state, action) {
       };
     }
 
-    case ACTIONS.RESTORE_CHALLENGES:
-      return { ...state, challenges: { passed: [...new Set([...state.challenges.passed, ...action.challenges.passed])] } };
+    case ACTIONS.RESTORE_CHALLENGES: {
+      // Nothing new: hand back the same state, so the save effect does not write an empty
+      // (failed) load over the real ticks.
+      const merged = [...new Set([...state.challenges.passed, ...action.challenges.passed])];
+      if (merged.length === state.challenges.passed.length) return state;
+      return { ...state, challenges: { passed: merged } };
+    }
 
     case ACTIONS.REPAIR_ENGINE:
       return {
@@ -969,9 +981,11 @@ function clearsRedo(action) {
  *    any of those writes as new work would mean walking from TUNE to BUILD, flipping
  *    the range mode, or toggling the overlay silently kills the redo a player crossed
  *    tabs to reach.
+ *  - LEAVE_CHALLENGE, CHALLENGE_GRADED and RESTORE_CHALLENGES touch no calibration or
+ *    hardware: they write `session.challenge`, `session.challengeGrade` and the saved ticks.
  *  - UNDO/REDO manage `future` themselves.
- *  - ENTER_CAREER, ENTER_SANDBOX and CAREER_UPDATE (when it puts another car on the
- *    bay) do write snapshotted fields, but they empty both stacks themselves (a
+ *  - ENTER_CAREER, ENTER_SANDBOX, START_CHALLENGE and CAREER_UPDATE (when it puts another
+ *    car on the bay) do write snapshotted fields, but they empty both stacks themselves (a
  *    different car makes every entry meaningless). Listing them here would be worse than
  *    redundant: the branch in `reducer` rebuilds `history` from the pre-action `past`.
  *

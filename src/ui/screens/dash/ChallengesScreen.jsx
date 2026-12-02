@@ -70,7 +70,7 @@ export function ChallengesScreen({ active, onToggle }) {
               {asking === c.id && (
                 <div className={styles.confirm} role="group" aria-label={`Start ${c.title}?`}>
                   <span>This replaces the engine on your bench.</span>
-                  <Button size="sm" onClick={() => start(c)}>REPLACE MY ENGINE</Button>
+                  <Button size="sm" disabled={session.running} onClick={() => start(c)}>REPLACE MY ENGINE</Button>
                   <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>CANCEL</Button>
                 </div>
               )}
@@ -81,7 +81,7 @@ export function ChallengesScreen({ active, onToggle }) {
                       <span className={styles.verdict}>{x.pass ? 'PASS' : 'NOT YET'}</span>
                       <span className={styles.label}>{x.check.label}</span>
                       <span className={styles.measured}>{x.measured}</span>
-                      {!x.pass && HOW_TO_SEE[x.check.type] && <span className={styles.how}>{HOW_TO_SEE[x.check.type]}</span>}
+                      {!x.pass && HOW_TO_SEE[x.check.type] && <span className={styles.how}>How to see it: {HOW_TO_SEE[x.check.type]}</span>}
                     </li>
                   ))}
                 </ul>

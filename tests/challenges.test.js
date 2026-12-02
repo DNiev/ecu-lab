@@ -37,6 +37,9 @@ describe.each(CHALLENGES.map((c) => [c.id, c]))('%s', (_id, c) => {
   it('does not pass on the car as delivered', () => {
     const g = gradeChecks(c.checks, c.car, customerCar(c.car, 'sandbox'));
     expect(g.verdict).not.toBe('pass');
+    // Never winnable by fixing a SAFE check alone: the complaint itself must fail.
+    const complaint = g.results.find((x) => x.check.kind === 'complaint');
+    expect(complaint?.pass).toBe(false);
   }, 30_000);
 
   it('passes once solved', () => {

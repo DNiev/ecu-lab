@@ -20,3 +20,8 @@
 .icon { flex-shrink: 0; color: var(--acc-ink); }
 .tag { flex-shrink: 0; font-size: var(--fs-micro); font-weight: 800; letter-spacing: 0.14em; color: var(--acc-ink); }
 .title { flex: 1; min-width: 0; font-size: var(--fs-base); font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* At phone width the title needs the room: the trophy and the section's aria-label still say it. */
+@media (max-width: 480px) {
+  .tag { display: none; }
+}
