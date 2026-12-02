@@ -682,10 +682,8 @@ export const COEFF = {
   // you hear off a limiter, and the band is what sets how fast it stutters.
   // KNOWN DISCREPANCY: GM's stock calibrations restore 50 RPM under the cut in every
   // image Pro has read (B3303 "Fuel Cut-off Limiters in Gear": 6000/5950, 5600/5550,
-  // 6200/6150 RPM, 26 LM7, LR4, LQ4, LS1 and LS6 images). 320 has no source. Moving it
-  // to 50 changes the drag strip's wheelspin behaviour (a spinning street tyre on the
-  // limiter then out-runs a car that does not spin), so it waits for that model to be
-  // checked rather than going in blind.
+  // 6200/6150 RPM, 26 LM7, LR4, LQ4, LS1 and LS6 images). 320 has no source and is kept
+  // until the live engine's limiter bounce is checked against a recording at 50.
   LIMITER_RESTORE_BAND_RPM: 320,
 
   // --- Volumetric efficiency modifiers ---
