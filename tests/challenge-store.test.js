@@ -68,7 +68,7 @@ describe('challenge actions', () => {
     const act = { type: ACTIONS.START_CHALLENGE, id: 'breathe', car };
     const running = { ...base, session: { ...base.session, running: true } };
     expect(reducer(running, act)).toBe(running);
-    const career = { ...base, session: { ...base.session, mode: 'career' } };
+    const career = { ...base, session: { ...base.session, mode: /** @type {'career'} */ ('career') } };
     expect(reducer(career, act)).toBe(career);
   });
 
