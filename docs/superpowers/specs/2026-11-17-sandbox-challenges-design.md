@@ -59,7 +59,7 @@ The checks use only the 11 criterion types career already has. The headline goal
 `kind: 'complaint'`, the rules are `kind: 'request'`, and every challenge includes
 `SAFE` from `criteria.js`. No new criterion types.
 
-**The starter set is five or six challenges**, each on a different preset, covering:
+**The starter set is five challenges**, each on a different preset, covering:
 
 - a power target on pump gas with an injector-duty ceiling (#63's own example);
 - naturally aspirated power with a rev-limit ceiling (`naOnly`, `maxRedline`);
@@ -104,7 +104,14 @@ New actions:
 action) also clears `session.challenge` and `session.challengeGrade`. Changing the engine
 under a challenge ends it, rather than grading a car that is not the challenge's. RESET
 ALL TO STOCK does not: it rewrites the calibration for the hardware on the bench, which is
-a tuning move a challenge's solution may use.
+a tuning move a challenge's solution may use. A BUILD edit that changes the layout, bore or
+stroke (`SET_ENGINE_CONFIG_PATCH` with `configuration`, `bore` or `stroke`) makes a different
+engine and ends it too; compression, cam, bottom end and bolt-ons are parts fitted to this
+one and keep it.
+
+START_CHALLENGE is refused while a pull is running, as its reveal would carry on over the
+new car. It also ends a practice mission. Undoing a mistaken preset load brings the car
+back but not the challenge.
 
 Career mode does not see challenges. Entering career stashes the sandbox as it does
 today, `session.challenge` included, and leaving restores it.
@@ -125,7 +132,8 @@ bench." It has REPLACE MY ENGINE and CANCEL, inline in the card. On an empty ben
 starts straight away. START is disabled while a pull is running.
 
 While a challenge is active, the card also shows the last grade, if there is one: each
-check, pass or not, with its `measured` text and its `HOW_TO_SEE` line.
+check, pass or not, with its `measured` text, and on a failing check its `HOW_TO_SEE`
+line, prefixed "How to see it:".
 
 **The challenge bar.** While `session.challenge` is set in SANDBOX, AppShell's `banner`
 slot (the one CareerBar uses) shows a thin bar with:
