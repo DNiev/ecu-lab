@@ -29,9 +29,8 @@
 import { ChevronDown } from 'lucide-react';
 import React, { createContext, useContext, useId, useLayoutEffect, useRef } from 'react';
 
-import { T, accAlpha } from '../theme.js';
-
 import { inertWhen } from './inert.js';
+
 
 /**
  * True while every section's controls are read-only: CAREER's BUILD, where the car is
@@ -39,6 +38,13 @@ import { inertWhen } from './inert.js';
  * open and close; only what is inside them is disabled (a `<fieldset disabled>`).
  */
 export const BuildLocked = createContext(false);
+
+/**
+ * True on the build bench's software (desk/BuildBench.jsx), which lists the parts
+ * itself and shows one at a time: there a section is its controls alone, no accordion head.
+ */
+export const BuildBenchMode = createContext(false);
+
 
 /**
  * @param {object} props
@@ -51,7 +57,6 @@ export const BuildLocked = createContext(false);
  * @returns {React.ReactElement}
  */
 export function BuildSection({ active, onClick, icon: Icon, label, sub, children }) {
-  const locked = useContext(BuildLocked);
   const bodyId = useId();
   const headerRef = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const bodyRef = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -60,22 +65,29 @@ export function BuildSection({ active, onClick, icon: Icon, label, sub, children
   useLayoutEffect(() => {
     if (!active && bodyRef.current?.contains(document.activeElement)) headerRef.current?.focus();
   }, [active]);
+  const locked = useContext(BuildLocked);
+  const bench = useContext(BuildBenchMode);
+  if (bench) {
+    return locked ? <fieldset disabled style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>{children}</fieldset> : <>{children}</>;
+  }
   return (
     <div style={{ marginBottom: 9 }}>
       <button ref={headerRef} type="button" aria-expanded={active} aria-controls={bodyId} onClick={onClick} style={{
         width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '13px 14px',
-        borderRadius: 11, border: `1px solid ${active ? T.acc : T.line}`, background: active ? T.accBg : T.panel2,
+        // CSS variables rather than the JS tokens, so a Mac window's greys (Desk.module.css
+        // .screen) reach it; open is shown by the chevron and a lighter head, not a light ring.
+        borderRadius: 8, border: '1px solid var(--line)', background: active ? 'var(--panel3)' : 'var(--panel2)', color: 'var(--ink)',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 11, textAlign: 'left' }}>
-          <div style={{ width: 32, height: 32, borderRadius: 9, background: active ? accAlpha(0.18) : T.panel, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Icon size={16} color={active ? T.accInk : T.ink2} />
+          <div style={{ width: 28, height: 28, borderRadius: 7, background: 'var(--panel3)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Icon size={15} color="var(--ink2)" />
           </div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: 13.5, color: active ? T.accInk : T.ink }}>{label}</div>
-            {sub && <div style={{ fontSize: 10.5, color: T.ink2, marginTop: 1 }}>{sub}</div>}
+            <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{label}</div>
+            {sub && <div style={{ fontSize: 11, color: 'var(--ink2)', marginTop: 1 }}>{sub}</div>}
           </div>
         </div>
-        <ChevronDown aria-hidden="true" size={16} style={{ color: active ? T.accInk : T.ink2, flexShrink: 0, marginLeft: 8, transform: active ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+        <ChevronDown aria-hidden="true" size={16} style={{ color: active ? 'var(--acc-ink)' : 'var(--ink2)', flexShrink: 0, marginLeft: 8, transform: active ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
       </button>
       {/* A cap, because the tests read maxHeight, but one no section reaches: at 3000px
           Learn How It Works (2400px of titles before any article opens) cut off whatever
