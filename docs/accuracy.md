@@ -21,8 +21,8 @@ source, and the weaker sources are marked as such.
 | `tests/consistency-fuzz.test.js` | On 40 random builds, the TUNE advisor, the dyno pull log and LIVE tell the same story, and following the advice clears the knock it reports. |
 | `tests/tuning-consistency.test.js` | The same, pinned on hand-picked engines, including LIVE at idle and on the rev limiter. |
 | `tests/ve-learn.test.js` | The VE table is corrected only from what a tuner could log: the wideband against the table's target, the fuel trims, and the MAF's own error kept out (a cold air intake on the stock tune logs its real 0–5% VE gain, not the MAF housing's 10%). Only logged cells move; half-steps converge; nitrous, maxed injectors, protection, cut, warm-up and transients are left out; a log already applied cannot be applied twice. |
-| `tests/ui/tutorial.test.jsx` | The tutorial stays within five minutes, and the tutorial and the Tuning Course quote the game's own numbers: its stock pull is the pull the app makes, every lesson scenario does what its lesson says (over-advanced spark knocks and gains nothing; the intake logs MAF and lean entries; the retune clears both), and every numbered callout still points at something on its live screen. |
-| `tests/accuracy-claims.test.js` | Every figure this page and Learn article 39 quote about the model. |
+| `tests/ui/tutorial.test.jsx` | The tutorial stays within five minutes, and the tutorial and the Learn guide quote the game's own numbers: its stock pull is the pull the app makes, every worked scenario does what its article says (over-advanced spark knocks and gains nothing; the intake logs MAF and lean entries; the retune clears both), and every numbered callout still points at something on its live screen. |
+| `tests/accuracy-claims.test.js` | Every figure this page and Learn article 34 quote about the model. |
 | `tests/blower.test.js` | Superchargers: boost from low down on a Roots or twin-screw and climbing with RPM on a centrifugal; the pulley sets boost; a positive-displacement blower's efficiency falls past its design ratio no faster than isochoric compression, so its boost always settles where the engine swallows it; the crank pays the compression work; efficiency ranks and heats the charge as the makers publish; no lag on LIVE; ~7 psi intercooled adds 35–50%; an over-spun blower is flagged with a pulley that fixes it. |
 | `tests/nitrous.test.js` | Nitrous: its oxygen and breakdown heat; bottle pressure against the racing charts; a 100 shot's 5–6 lb/min; gain in step with the shot; the knock limit falling a few degrees per 50 hp (3–4° on pump 93, where tuners start from 2°); a wet kit rich on a cold bottle; a speed-density ECU fuelling for the air the vapour displaced, the pull log's fuel correction clearing it in one step, closed loop standing down while spraying, and a weak pump starving the kit; the controller's window, ramp and lean cut, on the dyno and LIVE. |
 
@@ -36,35 +36,128 @@ against the model by `tests/accuracy-claims.test.js`; the rated figures are the 
 
 | Engine | Rated | Simulated | Peak power RPM (rated / sim) | λ | Timing | BSFC lb/hp·h | hp per lb/min air | EGT °C | Peak cyl. bar | BMEP bar at peak torque |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Nissan VQ35DE Rev-Up | 300 hp / 260 lb-ft | 273 hp / 246 lb-ft | 6400 / 6600 | 0.874 | 29.3° | 0.453 | 10.3 | 753 | 60 | 11.9 |
-| Nissan VQ35HR | 306 hp / 268 lb-ft | 291 hp / 253 lb-ft | 6800 / 7000 | 0.874 | 29.7° | 0.451 | 10.4 | 749 | 65 | 12.3 |
-| BMW N54 | 302 hp / 295 lb-ft | 288 hp / 308 lb-ft | 5800 / 5500 | 0.841 | 17.8° | 0.466 | 10.4 | 757 | 73 | 17.6 |
-| BMW B58B30M0 | 320 hp / 330 lb-ft | 306 hp / 332 lb-ft | 5500–6500 / 5500 | 0.832 | 14.4° | 0.475 | 10.3 | 761 | 75 | 18.8 |
-| BMW B58B30M1 | 382 hp / 369 lb-ft | 355 hp / 368 lb-ft | 5800 / 5600 | 0.830 | 11.3° | 0.480 | 10.3 | 777 | 79 | 20.9 |
-| VW EA888.3 (GTI) | 220 hp / 258 lb-ft | 212 hp / 232 lb-ft | 4700–6200 / 5500 | 0.830 | 14.7° | 0.495 | 9.9 | 783 | 73 | 19.9 |
-| VW EA888.3 (Golf R) | 292 hp / 280 lb-ft | 282 hp / 279 lb-ft | 5400–6500 / 6200 | 0.830 | 14.6° | 0.473 | 10.4 | 777 | 85 | 23.9 |
-| GM LS1 (C5 Corvette) | 350 hp / 375 lb-ft | 346 hp / 366 lb-ft | 5600 / 5500 | 0.874 | 29.4° | 0.488 | 9.6 | 757 | 59 | 11.0 |
-| GM LS6 (Cadillac CTS-V) | 400 hp / 395 lb-ft | 380 hp / 373 lb-ft | 6000 / 5900 | 0.874 | 29.9° | 0.486 | 9.6 | 752 | 62 | 11.2 |
-| GM LQ4 Vortec 6000 | 325 hp / 370 lb-ft | 322 hp / 371 lb-ft | 5200 / 5000 | 0.874 | 29.9° | 0.495 | 9.4 | 767 | 55 | 10.6 |
-| GM LM7 Vortec 5300 | 295 hp / 335 lb-ft | 293 hp / 334 lb-ft | 5200 / 5000 | 0.874 | 28.2° | 0.490 | 9.5 | 760 | 57 | 10.7 |
-| GM LR4 Vortec 4800 | 285 hp / 295 lb-ft | 278 hp / 300 lb-ft | 5200 / 5500 | 0.874 | 28.8° | 0.502 | 9.3 | 765 | 55 | 10.6 |
-| Chrysler 6.4 HEMI (392) | 475 hp / 470 lb-ft | 472 hp / 460 lb-ft | 6000 / 6000 | 0.874 | 22.1° | 0.438 | 10.7 | 755 | 67 | 12.2 |
+| Nissan VQ35DE Rev-Up | 300 hp / 260 lb-ft | 285 hp / 265 lb-ft | 6400 / 6600 | 0.851 | 29.9° | 0.444 | 10.8 | 747 | 70 | 12.9 |
+| Nissan VQ35HR | 306 hp / 268 lb-ft | 293 hp / 269 lb-ft | 6800 / 6800 | 0.876 | 30.9° | 0.438 | 10.7 | 763 | 73 | 13.1 |
+| BMW N54 | 302 hp / 295 lb-ft | 305 hp / 294 lb-ft | 5800 / 5900 | 0.862 | 25.3° | 0.420 | 11.3 | 753 | 83 | 16.8 |
+| BMW B58B30M0 | 320 hp / 330 lb-ft | 322 hp / 329 lb-ft | 5500–6500 / 6900 | 0.954 | 25.0° | 0.386 | 11.1 | 775 | 79 | 18.8 |
+| BMW B58B30M1 | 382 hp / 369 lb-ft | 384 hp / 368 lb-ft | 5800–6500 / 5500 | 0.959 | 15.6° | 0.363 | 11.7 | 785 | 92 | 21.0 |
+| VW EA888.3 (GTI) | 220 hp / 258 lb-ft | 221 hp / 259 lb-ft | 4700–6200 / 4800 | 0.977 | 18.9° | 0.372 | 11.3 | 790 | 92 | 22.2 |
+| VW EA888.3 (Golf R) | 292 hp / 280 lb-ft | 293 hp / 280 lb-ft | 5400–6500 / 5600 | 0.947 | 18.0° | 0.363 | 11.9 | 784 | 101 | 24.1 |
+| GM LS1 (C5 Corvette) | 350 hp / 375 lb-ft | 356 hp / 402 lb-ft | 5600 / 5400 | 0.837 | 29.6° | 0.475 | 10.3 | 737 | 67 | 12.1 |
+| GM LS6 (Cadillac CTS-V) | 400 hp / 395 lb-ft | 389 hp / 388 lb-ft | 6000 / 6400 | 0.846 | 24.4° | 0.498 | 9.7 | 765 | 66 | 11.7 |
+| GM LQ4 Vortec 6000 | 325 hp / 370 lb-ft | 314 hp / 388 lb-ft | 5200 / 4800 | 0.834 | 17.0° | 0.520 | 9.4 | 783 | 43 | 11.1 |
+| GM LM7 Vortec 5300 | 295 hp / 335 lb-ft | 291 hp / 365 lb-ft | 5200 / 4800 | 0.794 | 19.9° | 0.519 | 9.9 | 742 | 49 | 11.7 |
+| GM LR4 Vortec 4800 | 285 hp / 295 lb-ft | 288 hp / 340 lb-ft | 5200 / 4900 | 0.832 | 24.3° | 0.477 | 10.3 | 741 | 58 | 12.0 |
+| Chrysler 6.4 HEMI (392) | 475 hp / 470 lb-ft | 496 hp / 482 lb-ft | 6000 / 6300 | 0.845 | 22.3° | 0.433 | 11.2 | 746 | 75 | 12.8 |
 
-Each engine's one fitted input is its cam duration, set where peak power lands on the
-rating; torque and the peak speeds are predictions. The cams were refitted after the
-rich-flame chemistry below, which took about 4% of the heat out of every full-throttle
-point: the pushrod V8s, the HEMI and the Golf R now land within 0–4% of their ratings again.
-Five cannot be refitted onto theirs and are recorded as known gaps in
-`tests/presets.test.js`: the VQ35DE Rev-Up (−9%; a longer cam runs its power flat into the
-7000 limiter, which the real engine does not do), the VQ35HR (−5%; the cam that lands it
-inside the band makes its stock spark knock once an intake and headers are fitted), the LS6
-(−5%; its cam is held at 228 by the overlap advisory, and its real heads out-flow the LS1's on
-the same valve size, which a breathing model built on valve diameter cannot see), the
-B58B30M1 (−8%) and the GTI's torque
-(−10%), both held far from MBT by the knock limit at full boost, where cam duration does
-not move peak output. The twin-plug HEMI runs about 22° of spark at peak power where
-one-plug engines run 28–30°: two flames burn the charge faster (engine.js), so best torque
-needs less advance.
+Cam durations are published figures where a source was found, with the source beside
+each in `src/sim/presets.js` (the LS1, LQ4, LS6, LM7, LR4, 6.4 HEMI and N54; the VQ35DE and
+VQ35HR inferred from Nissan's quoted 248° and the early VQ's 238° = 208° at 0.050 in). Only
+the B58s and EA888s, with no factory figure found, carry fitted cams, and their comments say
+so. Every pull above is the app's own: the hardware's breathing from the gas-exchange model as
+the truth and the ECU in the loop (`src/sim/rig.js`). Every power peak lands within 500 RPM of
+its rating. Where the model still misses, measured (KNOWN_GAPS in `tests/presets.test.js`):
+
+- **The VQ35HR makes about 4% under its 306 hp** (293), on its measured head flow
+  (presets.js, my4dsc.com flow bench).
+- **The GM truck V8s read high on peak torque**: the LQ4 5%, the LM7 9% and the LR4 15% over,
+  the peak 600–800 RPM before the published 4000, on 87 and on GM's own full-load spark
+  (docs/realism.md). Stock LM7 trucks measure 253–295 lb-ft at the wheels.
+- **The factory turbo engines land on their rated torque** because their engine computers hold
+  it, by trimming boost, as BMW's and VW's load-based computers do (presets.js
+  `factoryTorqueLimit`; the pull log shows it as a note). The torque is the physics' own up to
+  that limit; above it the boost comes out. Without the limit the N54 makes about 11% more,
+  inside what stock cars measure on a dyno.
+- **The VQ35DE Rev-Up makes 5% under its 300 hp** (285) on its published cams; it read 4.7%
+  under before the blowdown began from the seat's pressure.
+
+The twin-plug HEMI runs about 22° of spark at peak power where one-plug engines run 26–31°:
+two flames burn the charge faster (engine.js), so best torque needs less advance.
+
+## The air model (November 2026)
+
+Volumetric efficiency is not a fitted curve. `src/sim/breathing.js` integrates one
+cylinder's gas exchange crank angle by crank angle, from the exhaust valve opening (the
+blowdown) through the exhaust stroke, the overlap and the intake stroke to the intake valve
+closing:
+
+- **Valves** are compressible orifices (Heywood, *Internal Combustion Engine Fundamentals*,
+  App. C) on their own open area: the curtain while low, the port throat once high, with one
+  discharge coefficient (`BREATH_VALVE_CD` 0.61, inside the 0.6–0.7 Heywood gives for poppet
+  valves), the model's single fitted breathing constant. A head measured on a flow bench
+  carries its port's flow instead (`intakePortCfm`: the LS1's 241 casting and the LS6's 243).
+- **Cams** open on constant-velocity ramps before the flank (Norton, *Cam Design Handbook*),
+  so seat duration runs about 50° past the 0.050 in figure as stock lobes do, and each lobe
+  has its own duration. The exhaust lobe also sets where the cycle's expansion ends
+  (`cycle.js evoAtdcDeg`).
+- **The intake runner** is a linear acoustic line: the valve's suction wave reflects at the
+  plenum (by the area ratio, the plenum sized at 0.8 of the displacement after Blair) and
+  returns as ram; the waves left at intake closing ring on into the next cycle. Its length is
+  tuned once, for the cam the engine left the factory with, so the torque peak lands on the
+  published speed, and a cam swap keeps it.
+- **The exhaust primary** is an acoustic line too: the blowdown launches a pressure wave that
+  reflects at the collector as suction, which is what headers are. At a header's collector
+  the wave meets every other branch of the merge, the other primaries and the outlet, so it
+  reflects as into their summed area (linear junction theory: Kinsler & Frey, branched pipes;
+  Blair, *Design and Simulation of Four-Stroke Engines*, ch. 2): about -0.62 on a V6's
+  3-into-1, not the -0.38 of a single pipe twice the primary's area.
+- **The head and cam card** are parts (`headDefaultsOf` gives the figure each starts from,
+  and typing it in changes nothing): lift at each valve, exhaust valve size, exhaust port
+  flow on the bench, and the lobe separation with the installed intake centreline, which put
+  the exhaust centreline at 2 LSA - ICL (overlap = mean duration - 2 LSA: two degrees of
+  overlap for each degree of separation). A head or cam change keeps the intake runner, as
+  a cam swap does. A cam phaser moves only its own lobe: until November 2026 an intake
+  phaser also moved the exhaust lobe, doubling the overlap it adds.
+- **Headers and the catalyst** are parts too: header primary length and bore on the
+  acoustic primary, and the converter's substrate. Its channels are laminar, so its
+  restriction goes as 1 / (open frontal area x hydraulic diameter^2) from the cell density
+  and wall thickness: Corning's standard 400-cell, 6.5-thou ceramic is the stock one, and a
+  200-cell metallic one on 2-thou foil passes about a third of the drop (0.32). A test pipe
+  removes it.
+- **Residual gas** and the fresh charge are tracked separately, with Woschni's gas-exchange
+  heat transfer. Every cell runs on the stoichiometric full-charge exhaust temperature: the
+  burned gas is set by the mixture, not the load.
+- **The throttle** is an orifice too (`src/sim/throttle.js`): a pull's load is a throttle
+  opening, and the manifold pressure is where the plate's flow meets the engine's draw. The
+  inlet duct and filter lose a share of the dynamic pressure, which is where a cold air
+  intake gains.
+- **The exhaust system** after the ports costs pressure as the square of the gas speed
+  through it (`exhaustSystemDropKpa`): an undersized pipe holds back-pressure on the
+  cylinders at high flow; an oversized one gains little and costs no low end.
+
+The empirical VE curve, its bolt-on bonuses, the inlet Mach multiplier and the fitted
+backpressure and overlap penalties are gone. Sections below that describe them are the
+history of how the model got here; where one disagrees with this section, this section is
+the model.
+
+Known limits of the air model, measured:
+
+- **Cam swaps on the VQ engines pay less than real ones.** On published cam swaps the LS1
+  checks out: GM's 196/201 to a 224/228 grind with the rev limit at 6500 gains 10.5% here,
+  where cam-only swaps on stock LS1s measure about 9–10%. A VQ35DE gains about 2.5% from a
+  cam 14° longer, where MotoIQ's JWT C2 test on a VQ35DE measured 6% (13.3 whp, losing up to
+  6 whp below 4400 RPM, which the model also does). The career's NA builds are set from what
+  the model gives.
+- **Headers** gain about 1% on the stock VQ35DE where dynos measure 3–6%, and their primary
+  length moves its torque peak little: its cam has almost no overlap for the suction wave to
+  work through. On a cammed LS1 (25° of overlap) long tubes gain 1.5–2 VE points and longer
+  primaries build low-end filling, the right direction and short of real headers. One linear
+  acoustic line per primary is not a full 1-D gas-dynamic model, and the suction a real
+  header pulls at overlap comes from the non-linear blowdown pulse.
+- **An exhaust port's restriction is priced in the residual it leaves, not in pumping
+  work.** Pumping (`friction.js`) is taken on the manifold's pressure; the cylinder's own
+  pressure on the exhaust stroke, which a choked port raises, is not yet integrated into it.
+  It cannot simply be swapped in. Measured in November 2026 (the gas exchange's own ∮p dV,
+  exhaust BDC to intake BDC, full throttle, 2.5 in pipe), the cylinder's loop is about three
+  times the manifold difference: on the VQ35DE Rev-Up 30 kPa at 2500 RPM and 136 kPa at
+  6000, against 10 and 41 kPa across the manifolds. Headers take 26 kPa of it off at 6000,
+  which would be about 2% of power: the size of the missing header gain. But real full-load
+  pumping losses at rated speed are some tens of kPa (Heywood 1988, ch. 13), so the model's
+  exhaust stroke holds too much pressure (its blowdown runs late into the stroke). That has
+  to be found and fixed first, or the swap would take power off every engine at speed.
+- **A catalyst's removal pays less than test-pipe dynos claim** (about 0.4% against 1–3% on
+  NA engines): the model prices the converter at about 5 kPa at full flow on a 3 in system,
+  in line with measured converter drops, and its saving as pumping work and residual.
 
 ## Rich flames, and why enrichment cools the exhaust
 
@@ -102,10 +195,27 @@ What it changed, measured:
 | Exhaust temperature peak | exactly stoichiometric | λ ≈ 0.95–0.97 | near stoichiometric, slightly lean |
 | A 100-shot wet nitrous kit | 1.0–1.35 × its rating | 0.89–0.98 × | about its rating |
 
-Two of those still disagree with real engines and are listed below: best power sits a little
-leaner than a real engine's (dissociation is now computed, but only for CO₂, water and
-hydroxyl, which is the lower bound of it), and the exhaust still peaks a little rich of
-stoichiometric rather than a little lean of it.
+One of those still disagrees with real engines and is listed below: the exhaust peaks a
+little rich of stoichiometric rather than a little lean of it. Best power sat a little lean
+too until molar expansion went into the cycle (below).
+
+### Molar expansion and the factory fuel tables (October 2026)
+
+Burning turns the charge into more moles of gas than it started as, and a rich charge into
+the most (CO and H₂ in place of some CO₂ and water). At the same temperature that is more
+pressure on the piston. The cycle had counted the charge's moles as constant; it now adds
+each burned slice's share (thermo.js, `molarExpansion`; Heywood 1988, §4.2: about 1.04 for a
+stoichiometric gasoline mixture). The factory fuel tables at the same time stopped being a
+flat 12.85:1 above 85 kPa and took each engine's own strategy (src/sim/factoryFuel.js, with
+its sources: GM's stock Power Enrichment read from 26 stock calibrations, stock-car logs for
+the others).
+
+| | Before | After | Real engines |
+|---|---|---|---|
+| Mixture for best power (MBT, fixed air) | λ ≈ 0.94 | λ ≈ 0.90, within 0.5% from 0.86 to 0.95 | λ 0.86–0.91 |
+| Power at stoichiometric against λ 0.87 | −0.5% | −2.9% | −3 to −5% |
+| Power from λ 0.88 to 0.70 | −11% | −7% | falls away |
+| Factory engines' power against their ratings | mean 3.7%, worst −9% | mean 1.8%, worst −4.7% | |
 
 ## Engines past 7500 RPM
 
@@ -165,44 +275,47 @@ rated low, so they read closer to their rating than a 15% loss predicts.
 ## Known approximations
 
 Each of these is measured, written down in the code where it arises, and taught in
-Learn article 39. None of them changes the direction of any lesson.
+Learn article 34. None of them changes the direction of any lesson.
 
-1. **Air per horsepower is close; fuel per horsepower now in the real band.** The presets
-   burn 0.44–0.50 lb/hp·h at peak power and make 9.3–10.7 crank hp per lb/min of air,
-   against 0.45–0.60 and about 10–11 for real engines of their kind (the GM pushrod V8s
-   9.3–9.6, the overhead-cam engines and the HEMI 9.9–10.7). Learn article 39 used to say the
+1. **Air per horsepower is close; fuel per horsepower is in the real band except on the
+   stoichiometric direct-injection turbo engines.** The presets burn 0.36–0.52 lb/hp·h at peak
+   power and make 9.4–11.9 crank hp per lb/min of air, against 0.45–0.60 and about 10–11 for
+   real engines of their kind. The GM trucks, on GM's own rich enrichment and retarded spark,
+   burn the most (the LQ4 and LM7 0.52). The B58 M1, GTI and Golf R, which hold near
+   stoichiometric at full load, burn 0.36–0.37: too little. Four production turbo engines the
+   EPA measured (Ford 1.6 and 2.7 EcoBoost, Honda 1.5 L15B7, Mazda 2.5 Turbo) reach at best
+   33–37% brake efficiency at 16–22 bar below 3600 RPM, where these read 38–39%; their spark
+   phasing is the measured one (50% burned 19–27° after TDC), so the excess is in the cycle at
+   high load. Open (docs/realism.md; `KNOWN_GAPS` in tests/benchmark.test.js); power is not
+   affected, fuel flow, injector duty and exhaust heat are. Learn article 34 used to say the
    model got 10–15% more power from each pound of air than a real engine; most of that was
    the rich flame credited with heat its CO and H₂ never release (see "Rich flames" above),
    and it went with it. Friction before October 2026 was the rest (src/sim/friction.js).
-   Generic builds: 0.56–0.71 on a 9:1 turbo build on pump fuel, the upper end without an
+   Generic builds: 0.51–0.57 on a 9:1 turbo build on pump fuel, the upper end without an
    intercooler.
-2. **Turbos still come in a little late.** At 1500–2000 RPM the turbo presets make 5–26%
-   less torque than the makers' published plateaus (the B58 M0 5% at 2000, the N54 11%, the
-   EA888s 21–26%); before October 2026 it was 16–54%. Two fixes closed most of it, each
-   from measured data:
-   - **Low-speed breathing.** The reference breathing curve kept 0.57 of its peak VE at a
-     sixth of its peak speed and 0.68 at a third; seven stock GM Gen III calibrations
-     (LS1, LS6, LQ4, LM7, LR4) keep 0.76 and 0.81, and the model read 10–20 VE points low
-     below 2000 RPM on every one. The curve's low end is now GM's (tables.js, DEFAULT_VE),
-     and those engines' full-load VE below 2000 RPM is within −4 to +2 points of GM's on
-     the truck engines. A long cam still gives its bottom end away: the charge a late
-     intake valve lets the piston push back out at low speed is now computed from the
-     slider-crank volume at its closing angle (airflow.js), where the steep old curve had
-     stood in for it.
-   - **Blowdown pulse energy at the turbine.** The turbine only saw the steady expansion
-     from the mean manifold pressure, which at low flow is barely above one. The pulse
-     each cylinder releases at exhaust valve opening, at 3.5–6 x manifold pressure in the
-     cycle, is now credited at a recovery of 0.35 (turbo.js; Watson & Janota put practical
-     pulse systems at a third to a half). It is the one fitted number, set on the N54;
-     the B58s and EA888s were not fitted to.
-   What is left is spark: under full boost below 2000 RPM the model's knock limit holds
-   the B58 near TDC. Against GM's own spark tables the knock model is within about 3°
-   below 2000 RPM, so it was not loosened without data that says it should be (a datalog
-   of a stock B58 or EA888 with spark and knock retard would settle it). Nothing holds the
-   torque flat the way a factory torque limit does. Peak torque lands within 0–5% of the
-   rating on four of the five turbo presets; the GTI peaks about 10% under it.
-3. **Exhaust temperature reads low at full throttle.** The gauge reads about 750–770 °C (NA)
-   and 755–785 °C (boosted) at peak power. Production turbo engines run up to about 950 °C
+2. **Turbo torque at low speed is close.** At 1500–2000 RPM the turbo presets make from 1%
+   more to 24% less torque than the makers' published plateaus (the N54 at 2000 RPM on its
+   rating, the B58s 2–12% under, the EA888s 16–24%, the GTI's 24% at 1500 with its spark
+   at the table's −5° floor); it was 16–54% before October 2026 and
+   5–26% before the gas-exchange air model. Two things carry it:
+   - **Low-speed breathing** now comes from the gas exchange itself (above): the valves, the
+     cam's events and the tuned runner, with nothing fitted per engine.
+   - **Blowdown pulse energy at the turbine.** The pulse each cylinder releases at exhaust
+     valve opening, at 3.5–6 x manifold pressure in the cycle, is credited at a recovery of
+     0.35 (turbo.js; Watson & Janota put practical pulse systems at a third to a half). It is
+     the one fitted number there, set on the N54; the B58s and EA888s were not fitted to.
+   What is left is spark: under full boost below 2000 RPM the model's knock limit holds the
+   EA888s near TDC. Against GM's own spark tables the knock model is within about 3° below
+   2000 RPM, so it was not loosened without data that says it should be (a datalog of a stock
+   EA888 with spark and knock retard would settle it). Above the plateau's start, the engine
+   computer's torque limit holds each factory turbo engine on its rating (within 0.4%) by
+   trimming boost, as the real cars' do; the hardware makes more, and a tuner raises the limit
+   on TUNE → TORQUE. Without it the N54 reads about 11% over its rating, and so do real ones:
+   a stock 335i measured 300 lb-ft at the wheels on a DynoJet (Automobile, via bimmerfile.com,
+   2010-09-14) against 295 rated at the crank.
+3. **Exhaust temperature reads low at full throttle.** The gauge reads about 735–785 °C (NA;
+   the LQ4, on GM's retarded truck spark, the hottest) and 750–790 °C (boosted; the
+   direct-injection engines, near stoichiometric, the hottest) at peak power. Production turbo engines run up to about 950 °C
    at the turbine inlet before enrichment holds them there (ASME source above). The
    exhaust-port cooling that sets it is fitted to the cruise and part-throttle bands, and
    one number cannot hit those and full throttle together; the rich-flame chemistry took
@@ -213,10 +326,12 @@ Learn article 39. None of them changes the direction of any lesson.
    it. At part throttle most of the charge is pushed out slowly past cooler walls and the
    enrichment effect is smaller; the physics-invariant test asserts the cooling from 85 kPa
    up.
-4. **Best power sits a little lean.** With fixed air and spark at MBT, the model makes its
-   most power near λ 0.94, about 1% more than at λ 0.88, 7% more than at λ 0.75, and 2% more
-   than at stoichiometric. A real engine makes its best power at λ 0.86–0.91, and loses 3–5% at
-   stoichiometric: its flame is hot enough to dissociate CO₂ and water, which holds back
+4. **Best power: where a real engine's is, since October 2026.** With fixed air and spark at
+   MBT, the model makes its most power near λ 0.92, within 0.5% of it from λ 0.88 to 0.95,
+   and about 4% less at stoichiometric (the VQ35DE Rev-Up at 5000 RPM, full throttle;
+   `tests/accuracy-claims.test.js`). A real engine makes its best power
+   at λ 0.86–0.91, and loses 3–5% at stoichiometric. Two things put it there. Molar expansion
+   (above): the products of a rich charge hold the most moles. And dissociation: its flame is hot enough to dissociate CO₂ and water, which holds back
    energy until the gas recombines late in expansion, and that costs a stoichiometric mixture
    more than a rich one, whose surplus CO and H₂ hold the equilibria back. Since October 2026
    the cycle computes that (thermo.js, `dissociatedEnergyJPerKg`: the CO₂, water and hydroxyl
@@ -225,24 +340,45 @@ Learn article 39. None of them changes the direction of any lesson.
    loss from 1% to 2%. Atomic H and O and NO are not carried, so what is left of the gap is
    the lower-bound side of that equilibrium; the rich side's chemistry itself checks against
    measured exhaust (CO 3.7% at λ 0.9 and 7.6% at λ 0.8, against about 3% and 6–7%,
-   Heywood §4.9). The factory tables still command the published full-load λ.
+   Heywood §4.9). Before molar expansion was counted, best power sat at λ 0.94 and
+   stoichiometric cost only 2%. The factory tables command each engine's own full-load λ
+   (src/sim/factoryFuel.js).
 5. **Best-torque timing.** The advisors aim for the textbook MBT. The model's own cycle
-   makes its best torque a median 3° later than that, within 11° for 95% of operating
+   makes its best torque a median 3° later than that, within 12° for 95% of operating
    points and up to about 15° at the rare extreme (mostly low RPM); following the advice
    costs under 3% of torque at any of them.
 6. **Intercooling at extreme backpressure.** With a turbine so small that a fifth of the
    cylinder is trapped exhaust, the hot residual sets the end-gas temperature and an
    intercooler barely lowers it, so the denser charge can knock slightly sooner. With any
    sensible turbine the intercooler buys margin, as it does on a real engine.
-7. **Peak cylinder pressure runs low under boost.** The turbo presets peak at 72–86 bar
-   (NA presets about 54–67) against about 100–120 bar quoted for production turbo engines
-   (the weakest source here). The model's mechanical limit, `PEAK_PRESSURE_LIMIT_BAR`
+7. **Peak cylinder pressure, close under boost.** The turbo presets peak at 78–101 bar
+   (NA presets 43–75: the LQ4 on GM's retarded truck spark the lowest, the twin-plug HEMI the
+   highest) against about 100–120 bar quoted for production turbo engines (the weakest source
+   here); they read 69–82 before the knock model was anchored to real calibrations. The model's mechanical limit, `PEAK_PRESSURE_LIMIT_BAR`
    (105), is set on the model's own scale, so its warnings are consistent with each other.
-8. **Compressor heat at one efficiency.** Charge temperature uses a fixed 70% compressor
-   efficiency (`COMP_ISEN_EFF`). The compressor map decides how much boost the turbo can
-   hold, but running off the middle of it does not heat the charge further, as it would
-   on a real turbo; the pull log's compressor event is the only cost. The next model
-   improvement worth making.
+8. **Compressor heat comes from the map, since November 2026.** A turbo's charge used to
+   heat at one fixed 70% efficiency (`COMP_ISEN_EFF`) wherever the compressor ran. It now
+   heats at the map's efficiency at the operating point. The temperature rise is
+   T₁[(PR^((γ−1)/γ) − 1)/η] (Watson & Janota, *Turbocharging the Internal Combustion
+   Engine*; Heywood, *Internal Combustion Engine Fundamentals*, eq. 6.33), and the work to
+   drive it is priced on the inlet temperature, not the outlet. The solve iterates the
+   efficiency with the flow it sets (`COMPRESSOR_EFF_PASSES`). At 2 bar with no
+   intercooler, the outlet is about 111 °C at 76% and 134 °C at 60%, so running into surge
+   or choke now costs charge density and knock margin, as on a real turbo. The factory
+   calibration, the advisor and the pull all read the same efficiency (`chargeHeatEff`).
+   For that to mean anything, the turbo presets now carry their own compressors instead of
+   a generic size about twice as large:
+   - **Mitsubishi TD03-10TK3 (N54):** surge and choke volume flows at 2 bar from the
+     Mitsubishi catalogue (as distributed by saito.it).
+   - **IS20 (GTI), IS38 (Golf R), BMTS B58:** that compressor scaled by inducer area
+     (affinity laws; Dixon & Hall, *Fluid Mechanics and Thermodynamics of
+     Turbomachinery*).
+
+   The peak efficiency (76%) and its position on the map are typical of small automotive
+   compressor wheels, not published for these four, and remain the weakest input here.
+   BUILD › Induction lists each one as `Factory: …`. The fitted Golf R cam was refitted
+   under the new heat, from 198° to 190°. BMW rates the B58 M1 over 5800–6500 RPM in its
+   own technical data, not at 5800 alone, and the table now says so.
 9. **Wheel horsepower** is crank × 0.85 for every car.
 10. **E85 starts as easily cold as gasoline.** Charge cooling assumes the fuel evaporates by
    the spark, bounded only by the fuel vapour's dew point at the top of compression
@@ -250,13 +386,12 @@ Learn article 39. None of them changes the direction of any lesson.
    ethanol's low vapour pressure bite on a cold morning: a real E85 engine is hard to
    start in freezing weather (why winter E85 is blended down to around E70), while here
    it starts at −20 °C like gasoline.
-11. **Superchargers make a little more per psi than real kits.** About 7 psi on an
-   intercooled engine adds about 48% at the crank here; published kits of that boost add
-   35–50% (ProCharger quotes an LS3 from 430 to ~600 hp at 7 psi and a Coyote from 435 to
-   ~627 hp at 8 psi, +40–44%). The stock exhaust's backpressure rises in proportion to
-   flow here (`EXHAUST_SYSTEM_KPA_PER_KGS`), where a real one rises faster, so a
-   supercharged engine exhales a little too easily. Changing it would move every engine
-   in the model, so it is recorded instead.
+11. **Superchargers make what real kits make.** About 7 psi on an intercooled engine (6.6
+   psi from the P-1SC-1 on the default V6) adds 44% at the crank here; published kits of that
+   boost add 35–50% (ProCharger quotes an LS3 from 430 to ~600 hp at 7 psi and a Coyote from
+   435 to ~627 hp at 8 psi, +40–44%). It read 48% while the stock exhaust's backpressure rose
+   only in proportion to flow; the exhaust system now costs pressure as the square of the gas
+   speed (`exhaustSystemDropKpa`), as a real one does.
 12. **Nitrous adds about its rating.** A 50, 100 and 150 shot add 0.89–0.98 times their
    rating at the crank. It read 1.0–1.35 while a rich flame was credited with all the heat its
    oxygen could release; a wet kit sprays at λ 0.75–0.80, and the smallest shot, sprayed
@@ -331,8 +466,22 @@ at 800 RPM and 30–50 kPa against the stock LM7, LQ4 and LR4 tables, 4–6% at 
 (airflow.js; `OVERLAP_BACKFLOW_LOSS`, fitted to those tables, scaled by the cam's own
 overlap so a long cam idles on less vacuum): at 30 kPa the truck engines and the LS6 sit
 within ±4 VE points of GM's from 800 to 2400 RPM. The LS1 reads 5–9 high there, on a cam
-Pro's benchmark fits longer than its preset's. The default engine idles near 800 RPM on
-about 27 kPa, as a real V6 does.
+Pro's benchmark fits longer than its preset's. Warm idle still reads low on manifold
+pressure (November 2026, on the 15° idle spark table, `idle.sparkBase`): about 24 kPa on
+the default engine against roughly 28–35 kPa on a real V6, and 21 kPa on the LS1 against
+the 17–20 inHg (about 34–43 kPa) its owners measure. The breathing matches GM's tables at
+30 kPa and the alternator's drag is carried, so the missing idle load is not yet found.
+
+**Best spark at light load** (November 2026). The spark table is written to the MBT rule
+(50% of the mass burned 8.5° after TDC, `mbtFromBurn`), which holds across engine types
+and dilution on real engines. The cycle's own IMEP disagrees at light load: on the default
+engine at a warm idle (800 RPM, 24 kPa, 22% residual, a 73° burn) the rule gives 37° and
+the cycle's IMEP peaks at 24°, 50% burned about 20° after TDC, though the curve is flat
+(4% between the two). At 2500 RPM and 30 kPa the cycle peaks at 44° where the rule asks
+for its 50° ceiling. The likely cause is the Woschni wall-heat term charging an early burn
+too much at low load. It is not refitted: no light-load pressure data is in hand, and
+the term sets every pull. Idle runs on the idle spark table (15°, `idle.sparkBase`)
+instead of the table's 800 RPM cell.
 
 **Low-speed breathing at full load** (October 2026). Against the full-load VE rows of seven
 distinct stock GM Gen III calibrations, a real engine keeps 0.76 of its peak VE at a sixth of
@@ -363,6 +512,20 @@ so; the tutorials, missions and the career always run on it.
 
 ## Fixed by this audit
 
+- **The blowdown started from the wrong crank angle's pressure.** The closed cycle opens the
+  exhaust valve at the lobe's checking height (0.050 in), about 130° ATDC on the VQ35DE
+  Rev-Up; the gas exchange opens it at the seat, about 90° ATDC, but started its blowdown
+  from the cycle's pressure at the later angle, about a third too low (the cycle gave 8.8 bar
+  at the seat at 2500 RPM where the gas exchange started from 5.1). That pressure is now
+  carried back to the seat along the burned gas's isentrope, with the model's own γ
+  (1.235): 1.53× on the N54 and 1.59× on the VQ, against 1.23–1.79× read off the cycle
+  itself. Nothing new was fitted. Full-load VE moves by at most 1.5 points, down at high
+  speed; at the lightest loads and high speed it falls by up to 4 (about 40% VE), where the
+  stronger blowdown leaves more burned gas behind. Every factory engine stays within its
+  bands (the B58 M1 now peaks at 6200, inside BMW's 5800–6500).
+  The headers' gain did not move (see the header limit above). The turbine's pulse term
+  reads the opening pressure as before, because `TURBINE_PULSE_RECOVERY` is fitted on that
+  reading and only their product means anything there.
 - **Exhaust blowdown** expanded the exhaust to atmospheric pressure instead of the
   exhaust manifold's, so boosted engines read 150–200 °C cooler than the turbine-side
   correlation for the same point, and cooler than NA engines. It now blows down into the
@@ -565,8 +728,8 @@ broke, and the reputation ladder climbed over weeks.
 - **Damage is judged per pull on the tune handed back**, not on the health the car lost
   while it was being diagnosed: a customer's car often arrives doing damage, and that is
   why it came in.
-- **Without a dyno, a pull is a road test.** It logs everything a wideband and the ECU
-  see, and hides horsepower on every screen. Power targets need a dyno.
+- **Every job is measured on the dyno.** The shop has Ray's chassis dyno from the first
+  day, so every pull reads wheel power as well as the wideband and the ECU.
 - **What the career leaves out, and why.** There are no A/C jobs, because the A/C makes
   the stock idle noisy in this model, so an A/C complaint could not be told apart from a
   healthy car. There is no big-cam idle job, because no idle setting tried steadies a
@@ -593,7 +756,7 @@ parts the app does not offer; the cylinder-count knock claim; the real-software 
 that the app folds corrections together (it no longer does); the README's Node
 requirement, fingerprint size and file map; stale figures in preset and coefficient
 comments. `tests/accuracy-claims.test.js` now fails if a screen name, a figure on this
-page or in Learn article 39 drifts from the model.
+page or in Learn article 34 drifts from the model.
 
 The tutorial and Learn pass that followed rebuilt the tutorial around the live game
 screens, and in doing so found and fixed: a pull-log MAF message that called a low-reading
@@ -602,8 +765,8 @@ engine, so a cold air intake tripped it (now 66 bar: above every bolt-on NA pull
 every factory-boosted engine); a "VS. LAST PULL" line that no screen has (the previous pull
 is drawn dashed, labelled Prev); fix lines that named a TIMING or AFR page (the pages are
 SPARK and FUEL); and four Learn articles cut off on a phone by a fixed-height expander. The
-figures in the five-minute tutorial and the Tuning Course are computed from the simulator
-when a lesson opens, so they cannot go stale.
+figures in the five-minute tutorial and the Learn guide's worked articles are computed from the simulator
+when they open, so they cannot go stale.
 
 What is not claimed: that every code comment in the repository was read sentence by
 sentence. Comments that explain code rather than state a measured fact were not

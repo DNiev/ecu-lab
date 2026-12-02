@@ -31,6 +31,8 @@ import { BARO_KPA, GAMMA_EXP, PSI_TO_KPA, R_AIR } from './constants.js';
 import { COEFF } from './coefficients.js';
 import { clamp } from './math.js';
 import { solveBlower } from './blower.js';
+import { throttledMapKpa } from './throttle.js';
+import { exhaustSystemDropKpa } from './breathing.js';
 import { compressorMap } from './compressorMap.js';
 import { INDUCTION_REF_EXHAUST_K } from './thermo.js';
 
@@ -153,6 +155,12 @@ export function achievableBoostPsi({
  * @param {number} [input.blowerRatio] crank pulley ÷ blower pulley
  * @param {(boostPsi: number, isenEff: number) => number} [input.intakeKAtEff] charge
  *   temperature at a boost level for a compressor of the given efficiency
+ * @param {{boreM: number, coldAirIntake?: boolean}|null} [input.throttle] the throttle body.
+ *   Given, `loadKpa` is the throttle OPENING (as a share of 101.3) and the manifold pressure
+ *   it holds is solved from the plate's flow against the engine's draw (throttle.js); left
+ *   out, `loadKpa` is the throttled manifold pressure itself, already solved by the caller
+ * @param {{pipeDiaIn?: number, mods?: object}|null} [input.exhaust] the exhaust pipe and its
+ *   bolt-ons, for the backpressure a naturally aspirated engine meets (breathing.js)
  * @param {boolean} [input.targetIsFinal] the boost controller has already turned the
  *   driver's request into a wastegate ceiling, so the stock throttle² scaling below must
  *   not be applied a second time
@@ -163,13 +171,24 @@ export function achievableBoostPsi({
 export function solveInduction({
   rpm, loadKpa, turboOn, boostTargetPsi, turbine, compressor,
   veAt, derived, intakeKAt, lambda, exhaustK, baroKpa = BARO_KPA, targetIsFinal = false,
-  blower = null, blowerRatio = 1, intakeKAtEff = null,
+  blower = null, blowerRatio = 1, intakeKAtEff = null, throttle = null, exhaust = null,
 }) {
   const throttleFrac = clamp(loadKpa / BARO_KPA, 0, 1);
-  // `loadKpa` is the throttle expressed as the sea-level manifold pressure it would give,
-  // so at altitude the same opening gives proportionally less. At sea level this is
-  // exactly min(loadKpa, BARO_KPA).
-  const throttledKpa = baroKpa === BARO_KPA ? Math.min(loadKpa, BARO_KPA) : throttleFrac * baroKpa;
+  // With the throttle body given, the opening's manifold pressure is solved from the plate's
+  // flow against what the engine draws at this speed (throttle.js), upstream of any
+  // compressor.
+  const sweptPerCylM3 = (derived.displacementL / derived.cyl) / 1000;
+  const throttledKpa = throttle
+    ? throttledMapKpa({
+      throttleFrac, boreM: throttle.boreM, coldAirIntake: !!throttle.coldAirIntake, baroKpa, inletK: intakeKAt(0),
+      engineFlowAt: (m) => (veAt(m) / 100) * sweptPerCylM3 * ((m * 1000) / (R_AIR * intakeKAt(0))) * derived.cyl * (rpm / 120),
+    })
+    : baroKpa === BARO_KPA ? Math.min(loadKpa, BARO_KPA) : throttleFrac * baroKpa;
+  /** The exhaust system's backpressure at an air flow, for an engine with no turbine. */
+  const naEmpKpa = (airFlowKgS) => baroKpa + exhaustSystemDropKpa({
+    flowKgS: airFlowKgS * (1 + 1 / COEFF.EXHAUST_STOICH_REF), exhaustK: exhaustK - COEFF.EXHAUST_PIPE_COOLING_K,
+    pipeDiaIn: exhaust?.pipeDiaIn ?? 3.0, mods: exhaust?.mods ?? {}, baroKpa,
+  });
   // The throttle plate still gates a turbo engine: closed throttle means no flow to
   // compress, whatever the turbine could theoretically do.
   const target = turboOn
@@ -188,7 +207,7 @@ export function solveInduction({
   if (blower && !turboOn) {
     const chargeKFor = (b, eta) => (intakeKAtEff ? intakeKAtEff(b, eta) : intakeKAt(b));
     const sc = solveBlower({
-      blower, driveRatio: blowerRatio, rpm, throttleFrac, throttledKpa, baroKpa,
+      blower, driveRatio: blowerRatio, rpm, throttledKpa, baroKpa,
       inletK: intakeKAt(0),
       engineFlowAt: (mapKpa, b, eta) => airFlowAtK(mapKpa, chargeKFor(b, eta)),
     });
@@ -197,7 +216,7 @@ export function solveInduction({
     return {
       mapKpa,
       boostPsi: sc.boostPsi,
-      empKpa: baroKpa + airFlowKgS * COEFF.EXHAUST_SYSTEM_KPA_PER_KGS,
+      empKpa: naEmpKpa(airFlowKgS),
       throttleFrac,
       spool: 1,
       boostShortfallPsi: 0,
@@ -214,20 +233,32 @@ export function solveInduction({
   const stateAt = (boostPsi) => {
     const mapKpa = throttledKpa + boostPsi * PSI_TO_KPA;
     const airFlowKgS = airFlowAt(mapKpa, boostPsi);
-    const fuelFlowKgS = airFlowKgS / Math.max(1, lambda * COEFF.EXHAUST_STOICH_REF);
     if (!turboOn) {
-      return { mapKpa, empKpa: baroKpa + (airFlowKgS * COEFF.EXHAUST_SYSTEM_KPA_PER_KGS), canMake: 0, map: compressorMap(compressor, 0, 1) };
+      return { mapKpa, empKpa: naEmpKpa(airFlowKgS), canMake: 0, map: compressorMap(compressor, 0, 1) };
     }
-    const empKpa = turbineBackPressureKpa(airFlowKgS + fuelFlowKgS, exhaustK, turbine.effectiveAreaM2, baroKpa);
+    // The charge leaves the compressor as hot as the map's efficiency at this flow says
+    // (T2 = T1 [1 + (PR^((γ-1)/γ) - 1) / η], Watson & Janota ch. 3; Heywood eq. 6.33), so
+    // the flow and the efficiency are found together: a few passes settle them.
+    let flowKgS = airFlowKgS;
+    if (intakeKAtEff && boostPsi > 0) {
+      for (let i = 0; i < COEFF.COMPRESSOR_EFF_PASSES; i += 1) {
+        const eff = compressorMap(compressor, flowKgS, mapKpa / baroKpa).eff;
+        flowKgS = airFlowAtK(mapKpa, intakeKAtEff(boostPsi, eff));
+      }
+    }
+    const fuelKgS = flowKgS / Math.max(1, lambda * COEFF.EXHAUST_STOICH_REF);
+    const empKpa = turbineBackPressureKpa(flowKgS + fuelKgS, exhaustK, turbine.effectiveAreaM2, baroKpa);
+    // The compressor's work is priced on the air it takes in (its inlet, before any heat of
+    // compression or intercooling): W = cp T1 (PR^((γ-1)/γ) - 1) / η.
     const solved = achievableBoostPsi({
-      airFlowKgS, fuelFlowKgS, exhaustK, intakeK: intakeKAt(boostPsi),
+      airFlowKgS: flowKgS, fuelFlowKgS: fuelKgS, exhaustK, intakeK: intakeKAt(0),
       empKpa, turbine, compressor, currentPr: mapKpa / baroKpa, baroKpa, rpm,
     });
     // CHOKE IS A MASS FLOW LIMIT, not merely an efficiency penalty. Once the inducer is
     // at Mach 1 no more air goes through it at any shaft speed, so a boost that would
     // push more than that flow through the compressor cannot be held.
-    const chokeCap = airFlowKgS > compressor.chokeFlowKgS
-      ? boostPsi * (compressor.chokeFlowKgS / airFlowKgS)
+    const chokeCap = flowKgS > compressor.chokeFlowKgS
+      ? boostPsi * (compressor.chokeFlowKgS / flowKgS)
       : Infinity;
     return { mapKpa, empKpa, canMake: Math.min(solved.boostPsi, chokeCap), map: solved.map };
   };
@@ -324,21 +355,37 @@ export function solveInduction({
  * @param {(mapKpa: number) => number} input.veAt
  * @param {import('./engine.js').DerivedEngine} input.derived
  * @param {(boostPsi: number) => number} input.intakeKAt
- * @returns {{boostPsi: number, empKpa: number}|null}
+ * @param {(boostPsi: number, isenEff: number) => number} [input.intakeKAtEff] the charge at a
+ *   compressor efficiency, so the state is the one the dyno solves (its map's efficiency)
+ * @returns {{boostPsi: number, empKpa: number, compressorEff: number}|null}
  */
+/**
+ * The induction state at full throttle at this speed: the highest manifold pressure the turbo
+ * reaches here, with its boost, backpressure and the compressor's efficiency there.
+ * @param {Omit<Parameters<typeof inductionAtMap>[0], 'mapKpa'>} input
+ * @returns {{mapKpa: number, boostPsi: number, empKpa: number, compressorEff: number}}
+ */
+export function inductionAtFullThrottle({ rpm, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt, intakeKAtEff = null }) {
+  const s = solveInduction({
+    rpm, loadKpa: BARO_KPA, turboOn: true, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt, intakeKAtEff,
+    lambda: 1, exhaustK: INDUCTION_REF_EXHAUST_K,
+  });
+  return { mapKpa: s.mapKpa, boostPsi: s.boostPsi, empKpa: s.empKpa, compressorEff: s.compressorEff };
+}
+
 /** How close to the full-throttle pressure counts as full throttle, kPa. */
 const INDUCTION_MATCH_KPA = 0.5;
 
-export function inductionAtMap({ rpm, mapKpa, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt }) {
+export function inductionAtMap({ rpm, mapKpa, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt, intakeKAtEff = null }) {
   const at = (loadKpa) => solveInduction({
-    rpm, loadKpa, turboOn: true, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt,
+    rpm, loadKpa, turboOn: true, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt, intakeKAtEff,
     lambda: 1, exhaustK: INDUCTION_REF_EXHAUST_K,
   });
-  const full = at(BARO_KPA);
+  const full = inductionAtFullThrottle({ rpm, boostTargetPsi, turbine, compressor, veAt, derived, intakeKAt, intakeKAtEff });
   // The pressure full throttle tops out at is reached there, with that state's own
   // backpressure; above it, nothing reaches it.
   if (mapKpa > full.mapKpa + INDUCTION_MATCH_KPA) return null;
-  if (mapKpa >= full.mapKpa - INDUCTION_MATCH_KPA) return { boostPsi: full.boostPsi, empKpa: full.empKpa };
+  if (mapKpa >= full.mapKpa - INDUCTION_MATCH_KPA) return { boostPsi: full.boostPsi, empKpa: full.empKpa, compressorEff: full.compressorEff };
   let lo = 0;
   let hi = BARO_KPA;
   for (let i = 0; i < 20; i += 1) {
@@ -346,5 +393,5 @@ export function inductionAtMap({ rpm, mapKpa, boostTargetPsi, turbine, compresso
     if (at(mid).mapKpa < mapKpa) lo = mid; else hi = mid;
   }
   const s = at((lo + hi) / 2);
-  return { boostPsi: s.boostPsi, empKpa: s.empKpa };
+  return { boostPsi: s.boostPsi, empKpa: s.empKpa, compressorEff: s.compressorEff };
 }
