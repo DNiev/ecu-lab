@@ -34,13 +34,13 @@ describe('the label table', () => {
 describe('pageCommands', () => {
   it('lists each tab, then its sections, in nav order; a one-section tab is one command', () => {
     const list = ids(pages());
-    expect(list.slice(0, 7)).toEqual([
+    expect(list.slice(0, 8)).toEqual([
       'page:dash', 'page:dash/stats', 'page:dash/health',
-      'page:dash/learn', 'page:dash/realcar', 'page:build', 'page:build/engine',
+      'page:dash/learn', 'page:dash/challenges', 'page:dash/realcar', 'page:build', 'page:build/engine',
     ]);
     expect(list).toContain('page:live');
     expect(list.some((id) => id.startsWith('page:live/'))).toBe(false);
-    expect(list).toHaveLength(6 + 27);
+    expect(list).toHaveLength(6 + 28);
   });
 
   it('prints the tab before a section, and not before a tab', () => {

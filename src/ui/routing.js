@@ -20,7 +20,7 @@
  * @type {Record<string, string[]>}
  */
 export const ROUTES = {
-  dash: ['stats', 'health', 'learn', 'realcar'],
+  dash: ['stats', 'health', 'learn', 'challenges', 'realcar'],
   build: ['engine', 'induction', 'fuel', 'exhaust'],
   // The base tables first, then the engine management's own control strategies.
   tune: ['airflow', 'spark', 'fuel', 'injectors', 'sensors', 'boost', 'vvt', 'idle', 'protect', 'torque', 'nitrous'],

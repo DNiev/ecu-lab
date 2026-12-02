@@ -37,10 +37,12 @@ import {
 } from './audio/engineAudio.js';
 import { T, utilisationColor } from './theme.js';
 import { BUILD_VERSION } from '../version.js';
-import { loadCareer, loadShop, saveCareer, saveShop } from '../storage.js';
+import { loadCareer, loadChallenges, loadShop, saveCareer, saveChallenges, saveShop } from '../storage.js';
 import { AppShell } from './AppShell.jsx';
 import { CareerBar } from './career/CareerBar.jsx';
-import { evaluateJob } from './career/evaluate.js';
+import { evaluateJob, gradeChecks } from './career/evaluate.js';
+import { ChallengeBar } from './challenges/ChallengeBar.jsx';
+import { challengeById } from './challenges/challenges.js';
 import { jobById } from './career/jobs.js';
 import { deliver, pageUnlocked, reviveCareer, sectionUnlocked, storeCar, trainingFor } from './career/shop.js';
 import { ShopScreen } from './career/ShopScreen.jsx';
@@ -50,7 +52,7 @@ import { TutorialScreen } from './screens/TutorialScreen.jsx';
 import { COURSE } from './tutorial/books.js';
 import { MissionCoach } from './tutorial/MissionCoach.jsx';
 import { markOf } from './tutorial/missions.js';
-import { StoreProvider, useBuild, useCareer, useHistory, useRoadTest, useSandboxStash, useSession, useTune } from './state/StoreProvider.jsx';
+import { StoreProvider, useBuild, useCareer, useChallenges, useHistory, useRoadTest, useSandboxStash, useSession, useTune } from './state/StoreProvider.jsx';
 import { PullTraceContext } from './components/surface/TableSurface.jsx';
 import { ROUTES } from './routing.js';
 import { useRoute } from './useRoute.js';
@@ -75,6 +77,7 @@ import { FuelSystemScreen } from './screens/build/FuelSystemScreen.jsx';
 import { InductionScreen } from './screens/build/InductionScreen.jsx';
 import { DragScreen, dragSignature } from './screens/drag/DragScreen.jsx';
 import { HealthScreen } from './screens/dash/HealthScreen.jsx';
+import { ChallengesScreen } from './screens/dash/ChallengesScreen.jsx';
 import { LearnScreen } from './screens/dash/LearnScreen.jsx';
 import { RealCarScreen } from './screens/dash/RealCarScreen.jsx';
 import { LiveScreen } from './screens/dash/LiveScreen.jsx';
@@ -291,6 +294,9 @@ export function EcuLabApp() {
   // parts of the ECU the shop has learned to use.
   const [career] = useCareer();
   const inCareer = mode === 'career' && career != null;
+  const [challenges] = useChallenges();
+  // The sandbox challenge on the bench, if any. Never in CAREER: the bench is a customer's.
+  const challenge = !inCareer && session.challenge ? challengeById(session.challenge) ?? null : null;
   // SANDBOX opens with no engine: the engine screens ask for one (EngineStart) until it is chosen.
   const engineMissing = !inCareer && build.engineReady === false;
   // An engine-building job opens BUILD: the customer pays for parts. Every other job's
@@ -548,6 +554,18 @@ export function EcuLabApp() {
     dispatch({ type: ACTIONS.CAREER_UPDATE, career: next });
     navigate({ view: 'shop', tab: null, section: null });
   };
+  /**
+   * SANDBOX: grades the bench against the running challenge, on the simulator, with
+   * career's grader (career/evaluate.js), and shows the result where the challenge
+   * was started from.
+   */
+  const gradeChallenge = () => {
+    if (!challenge || running) return;
+    const g = gradeChecks(challenge.checks, challenge.car, { build, tune, session });
+    dispatch({ type: ACTIONS.CHALLENGE_GRADED, id: challenge.id, verdict: g.verdict, results: g.results });
+    navigate({ view: 'app', tab: 'dash', section: 'challenges' });
+  };
+  const leaveChallenge = () => dispatch({ type: ACTIONS.LEAVE_CHALLENGE });
   // `AppShell`'s `SideNav` is `React.memo`'d and reads no store, so at 20 Hz it only
   // stays skipped if `onNavigate` is referentially stable — see AppShell.jsx's header.
   // `goTab`/`setSelection` above are plain closures rebuilt every render, so calling
@@ -978,6 +996,25 @@ export function EcuLabApp() {
     if (!careerLoaded.current || mode !== 'sandbox') return;
     saveCareer({ best: bestScore, total: totalScore, pulls: pullCount, runs, pinnedRunId });
   }, [bestScore, totalScore, pullCount, runs, pinnedRunId, mode]);
+
+  // Which challenges have been passed, loaded once and written back whenever a pass
+  // lands. Merged rather than overwritten on load (RESTORE_CHALLENGES), for the same
+  // race the career stats above describe.
+  const challengesLoaded = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const c = await loadChallenges();
+      if (cancelled) return;
+      dispatch({ type: ACTIONS.RESTORE_CHALLENGES, challenges: c });
+      challengesLoaded.current = true;
+    })();
+    return () => { cancelled = true; };
+  }, [dispatch]);
+  useEffect(() => {
+    if (!challengesLoaded.current) return;
+    saveChallenges(challenges);
+  }, [challenges]);
 
   // The shop's save, written whenever it changes, and the work on the car on the bay
   // with it: written into its lift, so closing the tab halfway through a job loses
@@ -1473,7 +1510,9 @@ export function EcuLabApp() {
       <AppShell
         route={route} onNavigate={changeTab} onTutorial={goTutorial} onRepair={repairEngine} onSearch={openPalette} onMenu={goMenu}
         career={inCareer}
-        banner={inCareer ? <CareerBar career={career} onShop={() => changeTab('shop')} onHandBack={handBack} /> : null}
+        banner={inCareer
+          ? <CareerBar career={career} onShop={() => changeTab('shop')} onHandBack={handBack} />
+          : challenge ? <ChallengeBar challenge={challenge} running={running} onGrade={gradeChallenge} onLeave={leaveChallenge} /> : null}
       >
         {!inCareer && <MissionCoach route={route} onCourse={goCourse} />}
         {inCareer && !career.working && tab !== 'shop' && (
@@ -1502,6 +1541,7 @@ export function EcuLabApp() {
               overallHealth={overallHealth} needsMafRecal={needsMafRecal}
             />
             <LearnScreen active={dashSection === 'learn'} onToggle={toggleDashSection} />
+            <ChallengesScreen active={dashSection === 'challenges'} onToggle={toggleDashSection} />
             <RealCarScreen active={dashSection === 'realcar'} onToggle={toggleDashSection} />
           </div>
         )}

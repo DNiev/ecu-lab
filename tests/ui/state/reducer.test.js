@@ -119,7 +119,7 @@ const N54_PRESET = {
 describe('makeInitialState', () => {
   it('returns the four slices, and no career until the shop is opened', () => {
     const s = makeInitialState();
-    expect(Object.keys(s).sort()).toEqual(['build', 'career', 'history', 'session', 'stash', 'tune']);
+    expect(Object.keys(s).sort()).toEqual(['build', 'career', 'challenges', 'history', 'session', 'stash', 'tune']);
     expect(s.career).toBeNull();
     expect(s.stash).toBeNull();
   });
@@ -568,11 +568,11 @@ describe('APPLY_PRESET — exact write surface (catches drift in both directions
   // the old test only compared a hand-built map against the local fixture's own key
   // set — never against what the reducer actually writes. This test instead seeds
   // EVERY field of EVERY slice with a sentinel a real write can never produce, dispatches
-  // for real, and asserts the walked set of changed fields against the 36-field
-  // contract this action documents: a stray write grows the changed set past 36, a
-  // dropped write shrinks it below 36, and the failure message names the field either
+  // for real, and asserts the walked set of changed fields against the 38-field
+  // contract this action documents: a stray write grows the changed set past 38, a
+  // dropped write shrinks it below 38, and the failure message names the field either
   // way.
-  it('changes exactly the 36 documented fields, plus the two history fields', () => {
+  it('changes exactly the 38 documented fields, plus the two history fields', () => {
     const before = makeSentinelState();
     const after = reducer(before, { type: ACTIONS.APPLY_PRESET, preset: N54_PRESET });
     const changed = changedFieldKeys(before, after);
@@ -599,6 +599,8 @@ describe('APPLY_PRESET — exact write surface (catches drift in both directions
       // layout the last calibration sat on.
       'tune.layout',
       'session.result', 'session.pullScores',
+      // Another engine ends a sandbox challenge.
+      'session.challenge', 'session.challengeGrade',
       // APPLY_PRESET is undoable, so it records a snapshot in the same pass. These two
       // belong in the exact-write-surface contract like any other field it touches.
       'history.past', 'history.future',

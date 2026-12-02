@@ -153,3 +153,46 @@ export async function saveShop(shop) {
     return false;
   }
 }
+
+/** SANDBOX's challenges passed, kept apart from the career's saves. */
+const CHALLENGES_KEY = 'challenges';
+
+/**
+ * Reads which sandbox challenges have been passed. Anything unreadable, or not a list
+ * of ids, reads as none: a tick is not worth crashing the app over.
+ *
+ * @returns {Promise<{passed: string[]}>}
+ */
+export async function loadChallenges() {
+  try {
+    let raw;
+    switch (storageBackend()) {
+      case 'artifact': raw = (await window.storage.get(CHALLENGES_KEY))?.value ?? null; break;
+      case 'local': raw = localStorage.getItem(CHALLENGES_KEY); break;
+      default: raw = memory.get(CHALLENGES_KEY) ?? null;
+    }
+    const saved = raw ? JSON.parse(raw) : null;
+    return { passed: Array.isArray(saved?.passed) ? saved.passed.filter((id) => typeof id === 'string') : [] };
+  } catch {
+    return { passed: [] };
+  }
+}
+
+/**
+ * Writes which sandbox challenges have been passed. Best-effort, like `saveCareer`.
+ *
+ * @param {{passed: string[]}} challenges
+ * @returns {Promise<boolean>} whether it was written
+ */
+export async function saveChallenges(challenges) {
+  try {
+    const raw = JSON.stringify(challenges);
+    switch (storageBackend()) {
+      case 'artifact': await window.storage.set(CHALLENGES_KEY, raw); return true;
+      case 'local': localStorage.setItem(CHALLENGES_KEY, raw); return true;
+      default: memory.set(CHALLENGES_KEY, raw); return true;
+    }
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,54 @@
+/* HOME > Challenges. Tokens only: the design system's one rule. */
+
+.intro { margin: 0 0 var(--sp-md); font-size: var(--fs-sm); line-height: 1.55; color: var(--ink-soft); }
+
+.list { display: flex; flex-direction: column; gap: var(--sp-md); margin: 0; padding: 0; list-style: none; }
+
+.card {
+  padding: var(--sp-md) var(--sp-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel2);
+}
+
+.card[data-active] { border-color: var(--acc); }
+
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm); }
+.title { flex: 1; min-width: 0; font-size: var(--fs-base); font-weight: 800; color: var(--ink); }
+
+.passed, .active {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-micro);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+.passed { color: var(--acc-ink); }
+.active { color: var(--acc-ink); padding: 2px 8px; border-radius: var(--r-sm); background: var(--acc-bg); }
+
+.car { margin-top: 2px; font-size: var(--fs-xs); font-weight: 700; color: var(--ink2); }
+.goal { margin: var(--sp-sm) 0; font-size: var(--fs-sm); line-height: 1.55; color: var(--ink); }
+.rules { margin: 0; padding-left: 1.2em; font-size: var(--fs-xs); line-height: 1.6; color: var(--ink2); }
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-sm);
+  margin-top: var(--sp-md);
+  padding: var(--sp-sm) var(--sp-md);
+  border: 1px solid var(--line-hi);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+
+.grade { display: flex; flex-direction: column; gap: var(--sp-xs); margin: var(--sp-md) 0 0; padding: 0; list-style: none; }
+.result { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--sp-sm); font-size: var(--fs-xs); line-height: 1.45; }
+.verdict { font-weight: 800; letter-spacing: 0.08em; color: var(--warn-ink); }
+.result[data-pass] .verdict { color: var(--acc-ink); }
+.label { font-weight: 700; color: var(--ink); }
+.measured, .how { grid-column: 2; color: var(--ink2); }
+
+.teaches { margin: var(--sp-sm) 0 0; font-size: var(--fs-sm); line-height: 1.55; color: var(--ink-soft); }

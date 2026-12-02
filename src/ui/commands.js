@@ -42,6 +42,7 @@ export const SECTION_LABELS = {
   'dash/stats': { label: 'Sandbox Stats & Last Pull', keywords: ['stats', 'best'] },
   'dash/health': { label: 'Engine Health', keywords: ['wear', 'repair'] },
   'dash/learn': { label: 'Learn How It Works', keywords: ['guide', 'articles'] },
+  'dash/challenges': { label: 'Challenges', keywords: ['goals', 'scenarios', 'win'] },
   'dash/realcar': { label: 'Taking It To A Real Car', keywords: ['software', 'real'] },
   'build/engine': { label: 'Engine Architecture', keywords: ['preset', 'cam', 'bore', 'stroke'] },
   'build/induction': { label: 'Induction', keywords: ['turbo', 'boost', 'intake'] },

@@ -20,12 +20,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { INJECTOR_OPTS } from '../../src/sim/index.js';
 import { makeLiveState } from '../../src/sim/live.js';
+import { ChallengesScreen } from '../../src/ui/screens/dash/ChallengesScreen.jsx';
 import { HealthScreen } from '../../src/ui/screens/dash/HealthScreen.jsx';
 import { LearnScreen } from '../../src/ui/screens/dash/LearnScreen.jsx';
 import { LiveEcuPanel } from '../../src/ui/screens/dash/LiveEcuPanel.jsx';
 import { LiveScreen } from '../../src/ui/screens/dash/LiveScreen.jsx';
 import { RealCarScreen } from '../../src/ui/screens/dash/RealCarScreen.jsx';
 import { StatsScreen } from '../../src/ui/screens/dash/StatsScreen.jsx';
+import { CHALLENGES } from '../../src/ui/challenges/challenges.js';
 import { ACTIONS } from '../../src/ui/state/reducer.js';
 import { StoreProvider, useBuild, useSession } from '../../src/ui/state/StoreProvider.jsx';
 
@@ -285,5 +287,66 @@ describe('the Learn guide', () => {
     expect(screen.getByText('37. Horsepower and torque: two views of one number')).toBeTruthy();
     expect(screen.getByText('38. Further reading on engine management')).toBeTruthy();
     expect(screen.getByText('39. What this simulator simplifies')).toBeTruthy();
+  });
+});
+
+describe('ChallengesScreen', () => {
+  /** A probe that hands the test the store's dispatch, as mountWithResult does. */
+  function mountWithDispatch(node) {
+    /** @type {Function} */
+    let dispatch;
+    const Capture = () => {
+      const [, d] = useSession();
+      dispatch = d;
+      return null;
+    };
+    const utils = render(<StoreProvider><Capture />{node}</StoreProvider>);
+    return { ...utils, dispatch: (a) => act(() => dispatch(a)) };
+  }
+
+  it('lists every challenge, with its car and goal', () => {
+    mount(<ChallengesScreen active onToggle={noop} />);
+    for (const c of CHALLENGES) {
+      expect(screen.getByText(c.title)).toBeTruthy();
+      expect(screen.getByText(c.goal)).toBeTruthy();
+      expect(screen.getByRole('button', { name: `Start ${c.title}` })).toBeTruthy();
+    }
+  });
+
+  it('toggles its own section', () => {
+    const onToggle = vi.fn();
+    mount(<ChallengesScreen active={false} onToggle={onToggle} />);
+    fireEvent.click(screen.getByRole('button', { name: /Challenges/ }));
+    expect(onToggle).toHaveBeenCalledWith('challenges');
+  });
+
+  it('asks before replacing an engine on the bench, and CANCEL changes nothing', () => {
+    mount(<ChallengesScreen active onToggle={noop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start A mile high' }));
+    expect(screen.getByText('This replaces the engine on your bench.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'CANCEL' }));
+    expect(screen.queryByText('This replaces the engine on your bench.')).toBeNull();
+    expect(screen.queryByText('ACTIVE')).toBeNull();
+  });
+
+  it('starts once confirmed, and shows the last grade on the running card', () => {
+    const { dispatch } = mountWithDispatch(<ChallengesScreen active onToggle={noop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start A mile high' }));
+    fireEvent.click(screen.getByRole('button', { name: 'REPLACE MY ENGINE' }));
+    expect(screen.getByText('ACTIVE')).toBeTruthy();
+    const c = CHALLENGES.find((x) => x.id === 'mile-high');
+    dispatch({
+      type: ACTIONS.CHALLENGE_GRADED, id: 'mile-high', verdict: 'fail',
+      results: c.checks.map((check) => ({ check, pass: check.kind !== 'complaint', measured: check.kind === 'complaint' ? '211 whp; 240 needed' : 'fine' })),
+    });
+    expect(screen.getByText('NOT YET')).toBeTruthy();
+    expect(screen.getByText('211 whp; 240 needed')).toBeTruthy();
+  });
+
+  it('ticks a passed challenge', () => {
+    const { dispatch } = mountWithDispatch(<ChallengesScreen active onToggle={noop} />);
+    dispatch({ type: ACTIONS.RESTORE_CHALLENGES, challenges: { passed: ['breathe'] } });
+    expect(screen.getByText('PASSED')).toBeTruthy();
+    expect(screen.getByText(CHALLENGES.find((x) => x.id === 'breathe').teaches)).toBeTruthy();
   });
 });

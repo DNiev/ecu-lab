@@ -105,6 +105,15 @@ export function useCareer() {
 }
 
 /**
+ * Which sandbox challenges have been passed.
+ * @returns {[{passed: string[]}, React.Dispatch<StoreAction>]}
+ */
+export function useChallenges() {
+  const [state, dispatch] = useStore();
+  return [state.challenges, dispatch];
+}
+
+/**
  * SANDBOX's car and bench while CAREER has the store, or null in SANDBOX.
  * @returns {{build: any, tune: any, session: any}|null}
  */
