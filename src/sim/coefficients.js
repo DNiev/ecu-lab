@@ -88,6 +88,92 @@ export const COEFF = {
   WOSCHNI_C2: 3.24e-3,
   // Mean chamber wall temperature, K. Coolant ~370 K, metal surfaces above it.
   WALL_TEMP_K: 450,
+  // Woschni's gas-exchange velocity constant: the characteristic gas velocity during the
+  // intake and exhaust strokes is 6.18 times the mean piston speed (Woschni, SAE 670931;
+  // Heywood 1988, ch. 12), against 2.28 during compression and expansion.
+  WOSCHNI_GAS_EXCHANGE_C1: 6.18,
+
+  // --- Breathing (breathing.js): the valves and the runner --- Discharge coefficient of a
+  // poppet valve on its open area (the lesser of curtain and throat).
+  BREATH_VALVE_CD: 0.61,
+  // The port throat behind the valve seat, as a share of the valve head diameter. The open
+  // area is the lesser of the curtain and this throat, which caps what lift can buy.
+  BREATH_THROAT_SHARE: 0.88,
+  // Maximum valve lift over valve diameter. Heywood (ch. 6): about 0.25 is where the
+  // curtain area reaches the throat's; production engines run near it.
+  BREATH_LIFT_PER_DIA: 0.27,
+  // The lift curve's shape (breathing.js `liftShare`): the flank is sin^1.4, as full as a
+  // production cam's (Heywood ch. 6 shows such curves).
+  BREATH_LIFT_SHAPE_EXP: 1.4,
+  // The opening and closing ramps (breathing.js `liftShare`): constant-velocity stretches that
+  // take up lash or a hydraulic lifter's bleed-down before the flank.
+  BREATH_RAMP_LIFT_M: 0.010 * 0.0254,
+  BREATH_RAMP_VELOCITY_M_PER_DEG: 0.00045 * 0.0254,
+  // Exhaust valve head as a share of the intake's: exhaust valves are made smaller because
+  // the blowdown does much of their work under a large pressure ratio.
+  BREATH_EXHAUST_VALVE_SHARE: 0.84,
+  // Exhaust system loss coefficients on the pipe's dynamic pressure (breathing.js
+  // `exhaustSystemDropKpa`), allocated as described there.
+  EXH_K_MANIFOLD: 1.8,
+  EXH_K_HEADERS: 0.8,
+  EXH_K_CATALYST: 1.5,
+  EXH_K_CATBACK: 3.5,
+  // Catalyst substrates, for how hard each is to push through (breathing.js
+  // `catalystLossShare`): the OEM converter is a 400-cell-per-square-inch ceramic with
+  // 6.5-thousandths walls (Corning's standard Celcor 400/6.5); a high-flow converter a
+  // 200-cell metallic one wound from 0.05 mm (2-thousandths) foil.
+  CAT_CERAMIC_CPSI: 400,
+  CAT_CERAMIC_WALL_IN: 0.0065,
+  CAT_METALLIC_CPSI: 200,
+  CAT_METALLIC_WALL_IN: 0.002,
+  EXH_K_CATBACK_FREE: 1.5,
+  // Exhaust primaries (breathing.js): a cast manifold's short runners into a log, against
+  // long-tube headers' (about 30 inches, the length long-tube primaries are sold at) merging
+  // in a collector.
+  EXH_PRIMARY_MANIFOLD_M: 0.2,
+  EXH_PRIMARY_HEADERS_M: 0.76,
+  EXH_COLLECTOR_AREA_MANIFOLD: 1.3,
+  EXH_COLLECTOR_AREA_HEADERS: 2.2,
+  // Share of a wave's amplitude left after the round trip of a primary: friction and heat
+  // loss to the pipe walls, and the spreading of the pulse.
+  EXH_WAVE_ATTENUATION: 0.7,
+  // A primary's bore against the exhaust ports' throat area it carries.
+  EXH_PRIMARY_AREA_SHARE: 1.6,
+  // How much cooler the gas is in the pipe than at the manifold, K, for its density there.
+  EXHAUST_PIPE_COOLING_K: 250,
+  // The intake runner, where the engine does not say: its bore against the intake valves'
+  // combined throat area (a runner a little larger than the ports it feeds), and the speed
+  // its length is tuned to, as a share of the redline, when no torque peak is published.
+  BREATH_RUNNER_AREA_SHARE: 1.15,
+  // Gross indicated MEP a full charge buys, Pa per unit of VE: what the model's own cycle
+  // gives at MBT spark on gasoline (about 14 bar at 100% VE). Only used to weigh friction
+  // against filling where a runner is tuned.
+  BREATH_IMEP_PER_VE_PA: 14e5,
+  // Runner wall friction: the Darcy friction factor of a smooth pipe at the Reynolds numbers
+  // an intake runs (about 1e5: f near 0.018 on the Moody chart), raised for a cast runner's
+  // roughness and its bend; and the loss entering it from the plenum (0.05 for a well-radiused
+  // bellmouth to 0.5 for a sharp edge; a production runner sits between).
+  BREATH_RUNNER_FRICTION: 0.03,
+  BREATH_RUNNER_ENTRY_K: 0.5,
+  // The intake plenum's volume as a share of the engine's displacement, where the engine does
+  // not say.
+  BREATH_PLENUM_VOLUME_SHARE: 0.8,
+  BREATH_TUNE_SHARE_OF_REDLINE: 0.68,
+  // --- The throttle and the intake duct (throttle.js) --- Discharge coefficient of a throttle
+  // plate's open annulus, and where the plate rests closed (degrees from across the bore).
+  THROTTLE_CD: 0.8,
+  THROTTLE_CLOSED_DEG: 7,
+  THROTTLE_LEAK_SHARE: 0.0008,
+  // A throttle body is sized so the plate wide open costs this much at the engine's
+  // greatest airflow.
+  THROTTLE_SIZING_DROP_KPA: 3,
+  // Loss coefficients of the intake duct and filter on the duct's dynamic pressure: a stock
+  // airbox with its resonators and paper element, and a cold air intake's straight tube and
+  // open cone filter.
+  INLET_K_STOCK: 2.0,
+  INLET_K_COLD_AIR: 0.8,
+  // Integration step for the gas exchange, crank degrees.
+  BREATH_STEP_DEG: 2,
   // --- Exhaust port: what the EGT probe sees (see the two-stream note in cycle.js) ---
   // How completely the piston-displaced part of the charge cools toward the port wall on
   // its way out, as a number of transfer units at the reference flow. Fitted to the
@@ -123,6 +209,12 @@ export const COEFF = {
   // Spark to appreciable heat release, crank degrees, while the kernel forms. Real
   // engines show 5-15 depending on charge motion.
   FLAME_DEVELOPMENT_DEG: 8,
+  // A spark fired well after top dead centre lights a kernel in a chamber that is already
+  // expanding: pressure, temperature and turbulence are all falling, and a share of the charge
+  // is never reached before the exhaust valve opens (partial burns, quenched kernels).
+  LATE_SPARK_QUENCH_ONSET_ATDC: 5,
+  LATE_SPARK_QUENCH_SPAN_DEG: 30,
+  LATE_SPARK_QUENCH_MAX: 0.55,
   // Oxygen-enriched charge lights faster. Zhang et al. (ACS Omega 2022, a 2.0 L gasoline
   // engine at 1500 RPM and light load) measured spark-to-10%-burned 3-4° shorter with the
   // oxidant at 25% O₂ by volume instead of air's 21%, while the 10-90% burn barely moved.
@@ -188,23 +280,22 @@ export const COEFF = {
   // engine's own compression temperature (octaneIndexK in cycle.js). At 2.0, before
   // either, a stock 10.3:1 engine on 91 never met its knock limit below 7° past MBT.
   //
-  // THREE ANCHORS, and changing SCALE must keep all three:
-  //   1. Every preset reaches published output with its factory calibration knock-free.
-  //   2. A stock port-injected 10.3:1 engine on 91 is KNOCK-limited at full load through
-  //      the low and middle of the rev range, and reaches MBT only near peak power, as
-  //      real 10-11:1 pump-fuel engines are. Measured at wide open throttle, knock limit
-  //      minus MBT: about -4° from 1500 to 4500 RPM, -1° at 5500, 0 at 6000, +2 at 6500;
-  //      93 octane buys about a degree, in line with Kalghatgi's 0.6-1° per octane-index
-  //      point.
-  //   3. The shipped stock calibration runs knock-free — what a new player meets first.
-  // `tests/presets.test.js` fails if 1 or 3 break.
-  //
-  // REFITTED from 1.1 to 1.3 when ROD_RATIO was corrected (it had been the per-stroke
-  // figure, half the real rod): a proper-length rod holds the piston near TDC longer, the
-  // end gas hotter for longer, and the knock limit fell about 1.8 degrees everywhere. 1.1
-  // had been absorbing that error. At 1.3 anchor 2 reads -4.0 at 4500, -0.9 at 5500 and
-  // +3.1 at 6500 on 91 (low RPM still runs -8, as it already did at 1.1 before the fix).
-  KNOCK_TAU_SCALE: 1.3,
+  // ANCHORED TO REAL CALIBRATIONS (docs/realism.md; `node scripts/realism-audit.js`):
+  //   1. A production calibration does not knock on the fuel it was written for. At full throttle
+  //      the physics' knock limit must sit at or above the spark GM ships in its stock Gen III
+  //      calibrations: the LS6 on premium, the LM7 and LR4 trucks on regular 87. At 2.5 the LS6's
+  //      high-octane table sits at the limit (GM writes it to borderline knock and lets the knock
+  //      sensor pick the low-octane table), within a degree of what the game's own factory LS6
+  //      runs below 4000 RPM; the trucks are knock-free with 0.5-11 degrees in hand.
+  //   2. Boosted, an intercooled LS1 on 93 gets about 18-21 degrees at 7 psi and 18 at 10 psi,
+  //      where LS turbo tuners run about 19 and 16.
+  //   3. Every preset reaches its published output with its factory calibration knock-free, and
+  //      the shipped stock calibration runs knock-free (`tests/presets.test.js`).
+  // It was 1.3, set to an unsourced anchor ("a 10.3:1 engine on 91 about 4 degrees knock-limited
+  // from 1500 to 4500 RPM"): there the physics said GM's own LS6 calibration knocked by 10
+  // degrees, and its turbo LS1 got 8 degrees at 7 psi. ECU Lab Pro found the same direction
+  // against a stock 6.4 Hemi calibration (5-12 degrees too cautious below 3000 RPM).
+  KNOCK_TAU_SCALE: 2.5,
   // The octane tests' own charge temperatures, for Kalghatgi's K (octaneIndexK): the RON
   // test (ASTM D2699) runs 52 °C intake air, the MON test (D2700) a 149 °C mixture, both
   // naturally aspirated. Tcomp15 is taken at 15 bar, as Kalghatgi defines it. K is held
@@ -215,6 +306,14 @@ export const COEFF = {
   OCTANE_K_REF_PA: 15e5,
   OCTANE_K_MIN: -1.5,
   OCTANE_K_MAX: 1,
+  // K rises with engine speed. Kalghatgi found it so in every engine he measured, from 1500 to
+  // 3500 RPM and on to slightly positive at 6000 (SAE 2005-01-0239 and his review of 37
+  // engines); Mittal and Heywood (SAE 2008-01-2414) found engine speed one of the three things
+  // K depends on most. The modelling convention built on those measurements, K -0.5, 0 and +0.5
+  // at 1000, 3500 and 6000 RPM, is a rise of 0.2 per 1000 RPM, taken here on top of the
+  // temperature placement above, zero at 3500.
+  OCTANE_K_PER_RPM: 0.0002,
+  OCTANE_K_RPM_REF: 3500,
   KNOCK_DE_A: 17.68,
   KNOCK_DE_B: 3.402,
   KNOCK_DE_N: 1.7,
@@ -292,6 +391,11 @@ export const COEFF = {
   ],
   FUEL_RVP_REF_K: 310.93,
   AIR_MOLAR_G: 28.97,
+  // Mean molar mass of the whole fuel (not its light ends, as above), for counting the moles
+  // a charge holds before and after it burns (molar expansion, cycle.js): gasoline about
+  // 110 g/mol (Heywood 1988, Appendix D, CH1.87 fuels), ethanol 46.07.
+  GASOLINE_MOLAR_G: 110,
+  ETHANOL_MOLAR_G: 46.07,
   // Ethanol mass fraction from stoichiometric ratio, for pump fuels that carry no blend
   // figure: gasoline 14.7, ethanol 9.0.
   STOICH_GASOLINE: 14.7,
@@ -360,12 +464,6 @@ export const COEFF = {
   // Temperature the residual fraction is mixed in at, K. Exhaust gas in the chamber at
   // the end of blowdown, not peak in-cylinder temperature.
   RESIDUAL_TEMP_K: 1050,
-  // Ratio of specific heats of that residual as it expands from exhaust to manifold
-  // pressure when the intake opens (airflow.js, partLoadVeFactor). Burned gas near
-  // RESIDUAL_TEMP_K: about 1.3 (Heywood, Internal Combustion Engine Fundamentals, ch. 4,
-  // the burned-gas property charts), not the 1.235 of GAMMA_BURNED at combustion
-  // temperature. Not fitted.
-  RESIDUAL_EXPANSION_GAMMA: 1.3,
 
   // --- Turbocharger (see turbo.js) ---
   // Specific heats at constant pressure, J/(kg·K). Exhaust is hot and partly triatomic,
@@ -391,17 +489,19 @@ export const COEFF = {
   // roughly a third to a half of the blowdown energy. FITTED on one engine only, the N54's
   // published torque plateau (300 lb-ft from 1400 RPM); the B58s and the EA888s are the
   // check (docs/accuracy.md, "Turbo spool").
+  // Passes of the turbo's flow-and-efficiency solve: the charge heat depends on where the
+  // point sits on the compressor map, which depends on the flow the heat allows. Two settle
+  // it to well under a tenth of a percent of flow (a numerical setting, not a fitted one).
+  COMPRESSOR_EFF_PASSES: 2,
   TURBINE_PULSE_RECOVERY: 0.35,
   // Cylinder pressure at exhaust valve opening over manifold pressure, as a line in RPM
-  // through the crank-angle cycle's own full-load values (turbo.js exhaustPulsePressureKpa).
+  // through the crank-angle cycle's own full-load values (turbo.js exhaustPulsePressureKpa),
+  // at the cycle's opening: the exhaust lobe's checking height.
   EVO_PRESSURE_RATIO_AT_0: 2.75,
   EVO_PRESSURE_RATIO_PER_RPM: 0.00092,
   // AFR the exhaust-mass estimate assumes. Only total mass matters, so gasoline is close
   // enough for every fuel.
   EXHAUST_STOICH_REF: 14.7,
-  // NA exhaust system backpressure per kg/s, kPa. A turbine dwarfs this; without one it
-  // is the whole restriction.
-  EXHAUST_SYSTEM_KPA_PER_KGS: 90,
   // The induction solve spools the turbo up from zero (see solveInduction): it climbs in
   // steps of this many psi on a grid that does not depend on the target, then bisects
   // the last step this many times — 12 halvings of half a psi is 0.0001 psi, far inside
@@ -410,11 +510,13 @@ export const COEFF = {
   INDUCTION_SPOOL_STEP_PSI: 0.5,
   INDUCTION_EDGE_PASSES: 12,
 
-  // --- Superchargers (src/sim/blower.js) ---
-  // The bypass valve is held open by manifold vacuum and shuts as the throttle nears wide
-  // open: fully bypassed below 85% throttle, fully shut from 97%.
-  BLOWER_BYPASS_OPEN_FRAC: 0.85,
-  BLOWER_BYPASS_SHUT_FRAC: 0.97,
+  // --- Superchargers (src/sim/blower.js) --- The bypass valve's vacuum actuator: fully open
+  // at 5 inHg (16.9 kPa) of manifold vacuum, an owner's bench measurement of a factory Eaton
+  // actuator (MG Experience forum, "Supercharger bypass valve actuating pressure"), and shut
+  // for full boost within 3 inHg (10.2 kPa) of the air outside, US Patent 5,186,081's example
+  // spring reference.
+  BLOWER_BYPASS_OPEN_VAC_KPA: 16.9,
+  BLOWER_BYPASS_SHUT_VAC_KPA: 10.2,
   // Positive-displacement efficiency map (modelling choice, shaped to the published
   // figures on each BLOWER_OPTS entry): best at 70% of rated speed and at the unit's
   // design pressure ratio, falling away quadratically below it and as isochoric
@@ -474,11 +576,8 @@ export const COEFF = {
   // Scales the share of turbine capability above the target (see solveInduction), so the
   // gate opens on surplus rather than shortfall. Fitted to the turbo presets' published
   // ratings: at 0.2 every one lands within 5% of its rated power, with exhaust
-  // backpressure at rated power 1.0-1.4x the boost pressure, which is where small OEM
-  // turbos run. Not refitted after the rich-flame chemistry (thermo.js,
-  // heatReleasedShare) took 4-6% of heat out of their full-boost points: the B58B30M1
-  // reads 7% under (docs/accuracy.md), held there by its knock limit rather than by its
-  // turbine.
+  // backpressure at rated power 1.0-1.5x the boost pressure (docs/accuracy.md), which is
+  // where small OEM turbos run.
   WASTEGATE_RELIEF: 0.2,
   // --- Compressor map (see compressorMap in turbo.js) ---
   // How sharply efficiency falls away from the island centre, and how much a unit of
@@ -547,6 +646,61 @@ export const COEFF = {
   MBT_MAX_DEG: 50,
   // Most retard an ECU accumulates from its knock sensors before simply running there.
   MAX_KNOCK_RETARD: 18,
+  // GM's own full-load spark, per engine: the mean of each engine's stock high-octane spark table
+  // (B5913) at 0.60 and 0.80 g of air per cylinder, by rpm, over its stock calibrations
+  // (data/realism/gm-stock-spark.json, docs/realism.md). GM ships its LS engines under best power
+  // at full throttle, the trucks by 8-14 degrees (towing, heat, poor fuel, an ageing engine), and
+  // tuners find that timing on the dyno. A factory engine with its own figures here gets them as
+  // its stock full-load spark wherever they sit under the physics' (factoryCalibration); one with
+  // none keeps best power. Each engine's own data only: the LS1 has no base-LS1 calibration in the
+  // source, so it borrows none.
+  GM_STOCK_WOT_SPARK: {
+    rpm: [800, 1200, 1600, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 4800, 5200, 5600, 6000, 6400],
+    gPerCyl: [0.6, 0.8],
+    ls6: [[6, 14, 19, 23, 25, 27, 30, 29, 28, 30, 28, 26, 26, 26, 26], [1, 13, 17, 22, 25, 25, 26, 25, 22, 22, 22, 22, 22, 22, 22]], // 2 images, one calibration
+    lm7: [[5.6, 10.6, 15.2, 18.8, 22.1, 24.5, 25.3, 25.4, 24.9, 23.9, 22.6, 21.1, 20.8, 20.6, 20.1], [0.1, 1.8, 2.9, 5, 8.4, 10.8, 13.1, 14.9, 15.7, 15.7, 15.8, 14.9, 14.8, 14.9, 14.3]], // 7 images
+    lr4: [[-1.7, 11.3, 16.3, 20.3, 24.3, 25.3, 27.3, 24.3, 23.3, 23.3, 24.3, 25.3, 26.3, 27.3, 27.3], [-2.4, 6.3, 11.3, 15.3, 19.3, 20.3, 22.3, 21.3, 20.3, 20.3, 21.8, 21.3, 22.3, 23.3, 23.3]], // 3 images
+    lq4: [[3.3, 12, 18.2, 22.7, 25.9, 27.4, 27.9, 27.6, 26.9, 25.8, 24.6, 23.8, 23.5, 24, 24.2], [-0.5, 2.7, 4.1, 6.5, 9.6, 12.1, 13.9, 15.1, 15.8, 15.9, 15.3, 13, 10, 6.6, 6.6]], // 2 images
+  },
+  // How fast the knock limit falls with manifold pressure, degrees per psi. Splits a knock met
+  // between two load rows (a turbo spooling through 100-150 kPa) so the higher-boost row gives
+  // up more timing than the row under it, as a tuner takes it, instead of both rows going to the
+  // same number. The model's own factory turbo tables fall at about this rate through the
+  // midrange (B58 0.84-0.87, EA888 0.91-0.92, N54 0.65-1.03 degrees per psi), and tuners work to
+  // the same rule of thumb, about a degree per psi. Only the split rides on it: the blend at the
+  // point that knocked is held to the measured limit whatever this is.
+  KNOCK_LIMIT_DEG_PER_PSI: 0.9,
+  // How far above the highest pressure a full-throttle pull measured at a speed TUNE carries that
+  // measured limit up at KNOCK_LIMIT_DEG_PER_PSI, kPa, instead of the static model's estimate:
+  // about one load row of a factory turbo table (15 kPa) plus one more boost step. Just above
+  // the measured point the static model extrapolates the turbo off its own state and ran 8°
+  // under the pull once the spool got there (an EA888 at 4 psi more boost, 220 kPa at
+  // 1,450 RPM: -4.4° modelled, 4.2° measured); further up it is the better estimate.
+  KNOCK_CARRY_MAX_KPA: 25,
+  // Correct VE from logs (veLearn.js). A sample shares itself among the four cells around it
+  // and counts in a cell from this share of it: the share TUNE calls a cell "in force" at a point
+  // (advisors.js IN_FORCE_WEIGHT), so the fit and the log mean the same cells.
+  VE_FIT_MIN_SHARE: 0.15,
+  // And a cell is corrected once its samples' weight passes this: a fifth of one sample sitting
+  // right on it. A pull that crosses a cell only briefly, between breakpoints, still says what
+  // the cell needs; at two samples those cells were left as they were, and the pull log asked
+  // for them by hand pull after pull on custom engines whose full-throttle line ran between two
+  // load rows.
+  VE_FIT_MIN_CELL_WEIGHT: 0.2,
+  // Idle spark reserve. A production calibration holds spark in the idle columns below best
+  // power, so idle control has torque to add by advancing it, and does not run the column's
+  // lighter cells (overrun, coming off idle) at the 40-50 degrees MBT asks there. GM's Gen III
+  // high-octane tables (21 stock images, data/realism/gm-stock-spark.json's sources) hold the
+  // 800 rpm column flat at about 20-24 degrees from the lightest row to about 0.3 g/cylinder on
+  // every LS family, then falling with load. The factory rule caps each idle column at the
+  // engine's own MBT at that speed and 40 kPa less this reserve: 6 degrees is the mean, over
+  // the LS6, LM7, LQ4 and LR4, of the game's MBT there minus GM's spark at the same air charge
+  // (7, 4, 7 and 4 degrees). A fit to one maker's family, used as the pattern, not a copy of
+  // any one engine's number: each engine's cap moves with its own burn.
+  IDLE_SPARK_RESERVE_DEG: 6,
+  // The manifold pressure the idle cap's MBT is read at, kPa: the game grid's row nearest a
+  // stock LS's hot idle, and the row the reserve was fitted on.
+  IDLE_SPARK_REF_KPA: 40,
 
   // --- Combustion chamber as a physical object ---
   // Not corrections in degrees: chamber properties, which reach knock by moving burn
@@ -562,27 +716,36 @@ export const COEFF = {
   // production rod bolts — survives indefinitely. Above it, damage accumulates whether or
   // not the mixture ever detonates.
   //
-  // Anchored on THIS MODEL's pressure scale, measured across a build ladder on E85 so
-  // knock does not confound it (stock V6, intercooled, large compressor, 850 cc
-  // injectors; re-measured after the turbo solve and exhaust fixes):
-  //     seven factory presets   65-89 bar   clear by 16 or more
-  //     stock CR, 8 psi        104 bar      clear by 1      (a mild, sane build)
-  //     stock CR, 14 psi       112 bar      trips           (stock rods, serious boost)
-  //     12.5:1, 18 psi         122 bar      trips
-  //     13.5:1, 24 psi         125 bar      trips
-  //
-  // Failure thresholds quoted for production internals are about 110-130 bar (a
-  // practitioners' figure; no primary source is cited here). The two-zone
-  // cycle reads close enough to that band for this to sit just under it, where the old
-  // single-zone estimate read low enough that borrowing the literature figure would have
-  // made the overload unreachable. `tests/presets.test.js` asserts every preset clears.
+  // Re-measured with the knock model anchored to real calibrations (KNOCK_TAU_SCALE 2.5), on
+  // E85 so knock does not confound it (a VQ35DE, intercooled, large compressor, 850 cc):
+  //     the factory NA presets    62-76 bar peak    clear by 29 or more
+  //     stock CR, 8 psi           99 bar            clears              (a mild, sane build)
+  //     stock CR, 14 psi          112 bar           trips               (stock rods, serious boost)
+  // Bosch's Automotive Handbook puts naturally aspirated gasoline engines at about 60 bar peak,
+  // and spark plugs are built for combustion pressures to 100 bar; no public source rates a
+  // production cast bottom end in bar, so this stays the ladder's figure.
   PEAK_PRESSURE_LIMIT_BAR: 105,
+  // A factory turbo engine's bottom end (`boostRatedBottomEnd`) is designed for its own peak
+  // pressure: about 130 bar for a modern production turbo gasoline engine (Mercedes-AMG M178,
+  // the maker's figure). The factory turbo presets peak at 89-109 on their own tunes.
+  PEAK_PRESSURE_LIMIT_BAR_BOOST_RATED: 130,
+  // Forged pistons and rods (BUILD's forged and race assemblies): 160 bar, the limit an SwRI
+  // engine study for the EPA (Engine Efficiency Technology Study, project 03.26457) records as
+  // used on high-load engines. MAHLE's piston handbook says forged pistons tolerate peak pressure
+  // better than cast without giving a number, and no source rates a race assembly higher, so it
+  // shares the forged figure: a race assembly only raises the speed rating (bottomEnd.js).
+  PEAK_PRESSURE_LIMIT_BAR_FORGED: 160,
 
-  // --- Wear rates (percent of component life per pull) ---
-  WEAR_KNOCK: 0.06,            // per degree of retard, per logged point
+  // --- Wear rates (percent of component life per pull) --- The MECHANISMS are sourced (MAHLE,
+  // "Engine components.
+  WEAR_KNOCK: 0.005,           // per degree of retard the ECU pulled, per logged point
+  WEAR_KNOCK_UNHEARD: 0.12,    // per degree of knock nobody corrected, per logged point
   WEAR_LEAN: 0.15,
   WEAR_VALVE_LEAN_BOOST: 0.4,
-  WEAR_RICH_BORE_WASH: 0.9,    // per unit of lambda below the rich threshold
+  // Fuel dilution washes the bore over hours of running (cold starts, a leaking
+  // injector), not over seconds: at the old 0.9, injectors fitted without rescaling the
+  // ECU (twice the fuel, lambda 0.42) cost 18% of the rings in one pull.
+  WEAR_RICH_BORE_WASH: 0.09,   // per unit of lambda below the rich threshold
   // Piston, rod and rod-bolt damage per bar of peak pressure past
   // PEAK_PRESSURE_LIMIT_BAR, per logged point. A build sitting 20 bar over the limit
   // across a whole sweep spends about 5% of piston life per pull — serious, but slower
@@ -600,74 +763,85 @@ export const COEFF = {
   // WEAR_BEARING_PER_BAR.
   //
   // THE THRESHOLD IS THE BOTTOM END'S, not one number for every engine. A factory
-  // engine's bottom end is designed for its own service pressure with margin: stock
-  // naturally aspirated pulls average about 58-59 bar and factory turbo engines 68-78,
-  // and none of them wears out on its own factory tune. One threshold of 55 for all of
-  // them would charge a stock B58 1.4 points of bearing life per pull and flag
-  // bottom-end stress on every factory turbo car. A naturally aspirated bottom end is
-  // free to 60 bar; a factory turbo engine's (`boostRatedBottomEnd`, set by its preset)
-  // to 80. A turbo bolted onto a naturally aspirated engine keeps the NA bottom end, and
-  // pays for it.
-  BEARING_PRESSURE_FREE_BAR: 60,
-  BEARING_PRESSURE_FREE_BAR_BOOST_RATED: 80,
+  // engine's bottom end is designed for its own service pressure with margin, and none of
+  // them wears out on its own factory tune. With the knock model anchored to real
+  // calibrations (KNOCK_TAU_SCALE 2.5), stock naturally aspirated pulls average 55-71 bar
+  // (the 6.4 Hemi highest) and the factory turbo engines 82-97 on their torque limits (the
+  // EA888 R highest). A naturally aspirated bottom end is free to 72 bar; a factory turbo
+  // engine's (`boostRatedBottomEnd`, set by its preset) to 98. A turbo bolted onto a
+  // naturally aspirated engine keeps the NA bottom end, and pays for it. (They were 60 and 80
+  // while the knock model held spark about 10 degrees short of real calibrations.)
+  BEARING_PRESSURE_FREE_BAR: 72,
+  BEARING_PRESSURE_FREE_BAR_BOOST_RATED: 98,
   WEAR_BEARING_PER_BAR: 0.075,
-  // Average peak pressure that raises the bottom-end advisory. It means "boosted or
-  // high-compression loading", not "you drove it", so it sits above every bolt-on
-  // naturally aspirated pull on a 10.3:1 engine (stock V6 59 bar; intake, headers and
-  // exhaust 64) and below every factory-boosted engine (EA888 GTI 69, N54 70, EA888 R
-  // 78). At 60, one bar over stock, it once fired for a cold air intake with its MAF
-  // rescaled. An 11.5:1 NA engine on 93 (67 bar) still reaches it.
-  BEARING_EVENT_BAR: 66,
-  // The same advisory on a boost-rated bottom end: past its factory tune's pressure and
-  // into what a tuned one adds.
-  BEARING_EVENT_BAR_BOOST_RATED: 86,
+  // The thresholds above are for a pull's AVERAGE peak pressure.
+  BEARING_LIVE_POINT_SPREAD_BAR: 11,
 
-  // --- Inlet Mach index: the high-speed breathing limit (see engine.js) ---
+  // --- Damage: what worn parts do to the engine, and live-only wear (damage.js) --- Every
+  // value here is listed with its source, or marked as a calibration, in docs/damage-model.md.
+  DAMAGE_RING_LEAK_MAX: 0.01,
+  // A burnt valve at zero: the share of its own cylinder's charge it loses back into the port.
+  DAMAGE_VALVE_LEAK_MAX: 0.5,
+  // Below this valve health the burnt cylinder stops firing, down to dead at zero.
+  // CALIBRATION: a burnt-through valve leaves a cylinder with no compression (MAHLE §5.7);
+  // where along the way it stops firing is this model's choice.
+  DAMAGE_VALVE_DEAD_BELOW: 25,
+  // Worn main and rod bearings: their clearance opens, and oil escapes through them faster.
+  DAMAGE_BEARING_OIL_SHARE: 0.25,
+  DAMAGE_BEARING_CLEARANCE_WORN: 2.22,
+  // The oil pressure a running bearing needs, as a share of what this engine's healthy pump
+  // gives at the same speed and oil temperature, and never less than a floor.
+  DAMAGE_OIL_FILM_SHARE: 0.45,
+  DAMAGE_OIL_FILM_MIN_KPA: 29,
+  // Bearing life per second with no oil pressure at all.
+  DAMAGE_OIL_STARVE_PER_S: 3.6,
+  // Bearing life per second per unit of overspeed inertia load.
+  DAMAGE_OVERSPEED_PER_S: 10,
+  // The overspeed load a bottom end carries without wear, as a multiple of the load at its
+  // rated speed.
+  DAMAGE_OVERSPEED_FREE_LOAD: 1.25,
+  // Where the coolant boils.
+  DAMAGE_OVERHEAT_C: 129,
+  DAMAGE_OVERHEAT_PER_C_S: 0.05,
+  // Average peak pressure that raises the bottom-end advisory. It means "boosted or
+  // high-compression loading", not "you drove it", so it sits above every naturally aspirated
+  // street build measured: stock and bolt-ons on every NA preset (61-71 bar) and 11.5:1 on 93
+  // (70-75). Real 11-12:1 naturally aspirated engines do not wear their bearings out.
+  BEARING_EVENT_BAR: 78,
+  // The same advisory on a boost-rated bottom end: past its factory tune's pressure (82-97)
+  // and into what a tuned one adds.
+  BEARING_EVENT_BAR_BOOST_RATED: 104,
+
+  // --- Inlet Mach index (engine.js): a yardstick; the breathing limit is breathing.js ---
   // Lumped (bore / inlet valve diameter)^2 from Taylor's index. DERIVED, not fitted: a
   // modern four-valve head runs two intake valves at roughly 0.36 of the bore each, so
   // the equivalent single valve is 0.36 * sqrt(2) = 0.509 of the bore, and the factor is
   // 1 / 0.509^2 = 3.86.
   MACH_BORE_VALVE_FACTOR: 3.86,
-  // Where choking starts to cost volumetric efficiency, and how fast it costs it.
-  //
-  // THESE TWO ARE FITTED, and it is worth being straight about to what. Taylor's own
-  // 2-valve data puts the knee near Z = 0.5-0.6; a modern 4-valve head with the geometry
-  // above never gets near that, which is precisely WHY these engines rev as far as they
-  // do. So the absolute threshold here is not Taylor's — it stands in for everything
-  // else that stops a real engine breathing at speed and that this model has no term
-  // for: cam profile running out of area, intake runner tuning falling off its resonant
-  // peak, and port velocity. Those are what actually roll a VQ35HR over at 6800.
-  //
-  // What IS carried over from the physics, and what makes this worth doing as a Mach
-  // index rather than as a curve fit against RPM, is the DEPENDENCE: rolloff scales with
-  // mean piston speed against the speed of sound, so a long-stroke engine chokes at
-  // fewer revolutions than a short-stroke one of the same displacement, and a hotter
-  // charge chokes later. Both are real, both fall out for free, and neither was in the
-  // model before.
-  //
-  // Fitted against the published peak-power RPM of the shipped naturally aspirated
-  // engines, which are the only engines here whose peak the boost curve does not already
-  // place. See the note in presets.js on what moved as a result.
-  MACH_Z_CRIT: 0.155,
-  MACH_VE_LOSS: 10,
-  // A choked engine still breathes something at the limiter.
-  MACH_VE_FLOOR: 0.55,
 
   // --- Camshaft & valvetrain ---
-  CAM_PEAK_SHIFT_PER_DEG: 32,  // RPM the VE peak moves per degree of extra duration
   CAM_OVERLAP_PER_DEG: 0.55,   // overlap degrees gained per degree of duration
-  CAM_FLOW_GAIN_PER_DEG: 0.0015,
   FLOAT_BASE_RPM: 7950,        // float speed at stock cam and stock springs
   FLOAT_PER_SPRING_RATE: 58,
+  // How far past the limiter a builder's valve springs hold the valves on the cam, rpm: the
+  // margin a spring is sized to (presets.js for a builder's engine, the pull log's valve-float
+  // fix). Valve-train builders size springs for float a few hundred rpm over the rev limit, so
+  // a limiter overshoot or a missed shift does not float them.
+  SPRING_MARGIN_RPM: 500,
   FLOAT_PER_CAM_DEG: 14,
   FLOAT_COLLAPSE_RPM: 1100,    // RPM band over which filling collapses past float
   FLOAT_COLLAPSE_FLOOR: 0.30,
 
   // --- Mixture targets ---
   BEST_AFR_NA: 12.85,          // lambda ~0.87, mid of the published best-torque band
-  BEST_AFR_BOOST_SHIFT: 0.08,  // AFR richer per psi of boost
-  BEST_AFR_BOOST_CAP: 0.65,    // richest the target is allowed to shift (lambda ~0.83)
-  RICH_DAMAGE_LAMBDA: 0.75,    // below this under load, unburnt fuel starts causing harm
+  // Under boost the target richens for knock and exhaust temperature, not for power (the cycle
+  // prices torque; this is only the advice): HP Academy's Practical Standalone Tuning,
+  // "Choosing air fuel ratio": "Most boosted engines will want to see a lambda of 0.78 to 0.80
+  // at high boost to ensure engine safety".
+  BEST_AFR_BOOST_SHIFT: 0.10,  // AFR richer per psi of boost
+  BEST_AFR_BOOST_CAP: 1.25,    // richest the target is allowed to shift (lambda ~0.79)
+  // Below this under load, unburnt fuel starts causing harm.
+  RICH_DAMAGE_LAMBDA: 0.70,
   LEAN_DAMAGE_AFR: 15.2,
 
   // --- Idle control (live engine) ---
@@ -682,14 +856,11 @@ export const COEFF = {
   // you hear off a limiter, and the band is what sets how fast it stutters.
   // KNOWN DISCREPANCY: GM's stock calibrations restore 50 RPM under the cut in every
   // image Pro has read (B3303 "Fuel Cut-off Limiters in Gear": 6000/5950, 5600/5550,
-  // 6200/6150 RPM, 26 LM7, LR4, LQ4, LS1 and LS6 images). 320 has no source. Moving it
-  // to 50 changes the drag strip's wheelspin behaviour (a spinning street tyre on the
-  // limiter then out-runs a car that does not spin), so it waits for that model to be
-  // checked rather than going in blind.
+  // 6200/6150 RPM, 26 LM7, LR4, LQ4, LS1 and LS6 images). 320 has no source and is kept
+  // until the live engine's limiter bounce is checked against a recording at 50.
   LIMITER_RESTORE_BAND_RPM: 320,
 
   // --- Volumetric efficiency modifiers ---
-  VE_PER_COMPRESSION_POINT: 0.005, // less clearance volume = less residual dilution
   VE_ALUMINIUM_HEAD_GAIN: 1.015,   // cooler chamber = denser incoming charge
   VE_E85_CHARGE_COOLING: 1.03,     // high latent heat of vaporisation densifies charge
   // Direct injection evaporates its fuel in the cylinder while the intake valve is still
@@ -702,39 +873,10 @@ export const COEFF = {
   // a port. Late (compression-stroke) injection would not get it; full-load DI injects
   // on the intake stroke.
   VE_DIRECT_INJECTION: 1.06,
-  VE_EXHAUST_UNDERSIZE: 0.08,      // top-end VE lost per inch undersized
-  VE_EXHAUST_OVERSIZE: 0.05,       // low-end VE lost per inch oversized (scavenging)
-  // Baseline cost of the induction system a turbo engine carries and an NA one does
-  // not: the intercooler core and the charge piping between compressor and throttle,
-  // both of which drop pressure whether or not the turbine is restricting anything.
-  // This is the INTAKE side. It is flat because that plumbing is fixed hardware.
-  VE_TURBINE_BACKPRESSURE: 0.97,
 
-  // --- Exhaust backpressure against cylinder filling ---
-  // The exhaust side. A flat number like the one above cannot stand in for it, because it
-  // would charge a small turbine at 6500 RPM exactly what it charges the same turbine at
-  // idle. The turbine is a flow restriction, so what it costs the engine is set by the
-  // pressure it holds upstream, which climbs with flow.
-  //
-  // Overlap this is fitted at, crank degrees — the stock V6's.
-  VE_BACKPRESSURE_OVERLAP_REF: 24,
-  // Overlap backflow at low speed and manifold vacuum (airflow.js). FITTED to the stock GM
-  // Gen III calibrations' part-load VE (LM7, LQ4, LR4; Pro's GM benchmark): the share of
-  // filling lost at 800 RPM and full vacuum with a stock-overlap cam, fading linearly to
-  // none at OVERLAP_BACKFLOW_FADE_RPM, where the model and GM's tables agree.
-  OVERLAP_BACKFLOW_LOSS: 0.105,
-  OVERLAP_BACKFLOW_FADE_RPM: 2400,
-  // VE lost per unit of (exhaust manifold / intake manifold) pressure above 1, at the
-  // reference overlap. Fitted against the five boosted presets' published figures.
-  VE_BACKPRESSURE_PER_PR: 0.50,
   // Best-power lambda the exhaust flow and temperature estimate assume. The VE table is
   // hardware, not a tune, so it is built at the mixture the engine is meant to run.
   VE_BACKPRESSURE_LAMBDA_REF: 0.88,
-  // However choked the turbine, the engine still breathes something.
-  VE_BACKPRESSURE_FLOOR: 0.70,
-  // Boost over which the backpressure term above phases in, kPa: the first 0.5 bar. Below
-  // atmospheric the same backpressure is charged through residual gas and pumping work.
-  VE_BACKPRESSURE_RAMP_KPA: 50,
 
   // --- Fuel trims ---
   STFT_GAIN: 42,
@@ -843,38 +985,4 @@ export const COEFF = {
   // the flat penalty this rule replaced, so it is never harsher than its predecessor.
   COMPRESSION_PENALTY_PER_POINT: 10,
   COMPRESSION_PENALTY_CAP: 15,
-
-  // --- Drivetrain & drag strip (see drivetrain.js) ---
-  // Fraction of peak grip a tyre still transmits once it has broken loose. Sliding
-  // friction is always below static, which is exactly why a spinning tyre is slower
-  // than one held at the limit — and why the driver model below lifts rather than
-  // staying flat.
-  TIRE_SLIDING_FRACTION: 0.92,
-  // Mass of one wheel and tyre assembly, kg, and the fraction of `m·r²` its rotational
-  // inertia actually comes to. A wheel is not a thin ring — the rim's mass sits well
-  // inboard of the tread — so a radius of gyration around 0.74·r is representative,
-  // giving I ≈ 0.55·m·r². Because I/r² is then just a mass, the wheels contribute a
-  // fixed effective mass regardless of tyre size, which is the correct behaviour: a
-  // taller tyre is harder to spin up but also gears the car taller by the same factor.
-  WHEEL_ASSEMBLY_MASS_KG: 22,
-  WHEEL_RING_FRACTION: 0.55,
-  // Manifold pressure assumed while the throttle is shut mid-shift, kPa. Feeds the
-  // existing pumping-loss model so revs fall against real engine braking rather than
-  // at an invented rate.
-  SHIFT_MANIFOLD_KPA: 30,
-  // How far below the limiter's cut speed the driver takes the next gear. Shifting
-  // exactly at the cut wastes the last few hundred RPM bouncing off it.
-  UPSHIFT_MARGIN_RPM: 60,
-
-  // --- Driver model ---
-  // A real driver does not hold the throttle flat while the tyre is spinning: first
-  // gear runs past 40 mph, so that would be a burnout halfway down the strip. After a
-  // reaction delay they feather it to keep the tyre just at the limit, which is both
-  // what happens and what is fastest. Backing off is quick and getting back in is
-  // deliberate, so the loop settles instead of oscillating.
-  DRIVER_REACTION_S: 0.45,
-  DRIVER_LIFT_RATE: 3.2,        // throttle fraction shed per second while spinning
-  DRIVER_REAPPLY_RATE: 1.1,     // throttle fraction restored per second once hooked
-  DRIVER_MIN_THROTTLE: 0.30,    // how far the driver will lift before riding it out
-  DRIVER_REAPPLY_MARGIN: 0.94,  // fraction of the grip limit they wait to fall under
 };
