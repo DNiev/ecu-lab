@@ -14,18 +14,16 @@
  * create, and the one a later extraction is most likely to erode.
  */
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { INJECTOR_OPTS } from '../../src/sim/index.js';
-import { makeLiveState } from '../../src/sim/live.js';
-import { HealthScreen } from '../../src/ui/screens/dash/HealthScreen.jsx';
 import { LearnScreen } from '../../src/ui/screens/dash/LearnScreen.jsx';
 import { LiveEcuPanel } from '../../src/ui/screens/dash/LiveEcuPanel.jsx';
-import { LiveScreen } from '../../src/ui/screens/dash/LiveScreen.jsx';
-import { RealCarScreen } from '../../src/ui/screens/dash/RealCarScreen.jsx';
-import { StatsScreen } from '../../src/ui/screens/dash/StatsScreen.jsx';
+import { LiveBars } from '../../src/ui/desk/BenchScreens.jsx';
+import { StandConsole, StandStatus } from '../../src/ui/desk/Consoles.jsx';
+import { INJECTOR_OPTS } from '../../src/sim/index.js';
+import { makeLiveState } from '../../src/sim/live.js';
 import { ACTIONS } from '../../src/ui/state/reducer.js';
 import { StoreProvider, useBuild, useSession } from '../../src/ui/state/StoreProvider.jsx';
 
@@ -43,77 +41,47 @@ function mount(node) {
 
 const noop = () => {};
 
-/**
- * Mounts a screen inside a store that already holds a dyno result — StatsScreen's
- * last-pull tiles are gated on `session.result`, which no prop can stand in for.
- * Same probe-then-rerender shape as `mountWithResult` in dyno-screens.test.jsx.
- * @param {React.ReactElement} node
- * @returns {ReturnType<typeof render>}
- */
-function mountWithResult(node) {
-  /** @type {Function} */
-  let dispatch;
-  const Capture = () => {
-    const [, d] = useSession();
-    dispatch = d;
-    return null;
-  };
-  const utils = render(<StoreProvider><Capture /></StoreProvider>);
-  act(() => dispatch({
-    type: ACTIONS.SET_SESSION_FIELD,
-    field: 'result',
-    value: { points: [], events: [], peakHp: 111, peakTq: 222 },
-  }));
-  utils.rerender(<StoreProvider><Capture />{node}</StoreProvider>);
-  return utils;
-}
 
-describe('LiveScreen', () => {
+describe('the engine stand\'s controls', () => {
+  // The stand's control box is the only place the engine is started and revved: its
+  // console reads the live engine off the store, never off a prop.
+  const stand = (o = {}) => (
+    <>
+      <StandStatus />
+      <StandConsole onStart={noop} onStop={noop} onToggleSound={noop} onTestSound={noop} onThrottle={noop} {...o} />
+    </>
+  );
+
   it('reads the live engine off the store rather than off a prop', () => {
-    mount(
-      <LiveScreen
-        tachFullScaleRpm={7500}
-        onStart={noop} onStop={noop} onToggleSound={noop} onTestSound={noop} onThrottle={noop}
-      />,
-    );
+    mount(stand());
     // The engine's own state machine, straight from `session.live`: nothing above this
     // component told it the engine was off.
-    expect(screen.getByText('Engine off. Start it to watch the ECU work in real time.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'START ENGINE' })).toBeTruthy();
-    expect(screen.getByText('START THE ENGINE FIRST')).toBeTruthy();
-  });
-
-  it('is a page, not an accordion: the controls are there without opening anything', () => {
-    // It used to be HOME's collapsible card moved to its own tab, which still read as a
-    // HOME section and hid START behind one more tap. v4.8 laid it out as a page.
-    mount(
-      <LiveScreen
-        tachFullScaleRpm={7500}
-        onStart={noop} onStop={noop} onToggleSound={noop} onTestSound={noop} onThrottle={noop}
-      />,
-    );
-    expect(screen.getByText('Live Engine').closest('button')).toBeNull();
-    expect(screen.getByRole('button', { name: 'START ENGINE' })).toBeTruthy();
-    expect(screen.getByRole('status', { name: 'Engine speed' }).textContent).toBe('0');
+    expect(screen.getByText('Engine off')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start engine' })).toBeTruthy();
+    expect(screen.getByText('Start the engine first')).toBeTruthy();
   });
 
   it('opens and closes the throttle through the shell, which owns the ref the loop reads', () => {
     const onThrottle = vi.fn();
-    mount(
-      <LiveScreen
-        tachFullScaleRpm={7500}
-        onStart={noop} onStop={noop} onToggleSound={noop} onTestSound={noop} onThrottle={onThrottle}
-      />,
-    );
-    const pad = screen.getByText('START THE ENGINE FIRST').parentElement;
-    fireEvent.pointerDown(pad);
-    fireEvent.pointerUp(pad);
-    expect(onThrottle.mock.calls).toEqual([[100], [0]]);
+    mount(stand({ onThrottle }));
+    const lever = screen.getByRole('button', { name: 'Throttle, press and hold' });
+    fireEvent.pointerDown(lever);
+    fireEvent.pointerUp(lever);
+    expect(onThrottle.mock.calls.slice(0, 2)).toEqual([[100], [0]]);
+  });
+
+  it('a failed engine will not turn over: START is disabled and says why', () => {
+    const onStart = vi.fn();
+    mount(stand({ onStart, failed: true }));
+    const start = screen.getByRole('button', { name: 'Engine failed' });
+    expect(/** @type {HTMLButtonElement} */ (start).disabled).toBe(true);
+    fireEvent.click(start);
+    expect(onStart).not.toHaveBeenCalled();
   });
 });
 
-describe('LiveScreen injector readings with a staged port kit', () => {
-  /** Mounts LIVE with `live.live` already holding a reading, as the engine loop would. */
+describe('the stand\'s injector duty with a staged port kit (#166)', () => {
+  /** Mounts the stand's bars with `live.live` already holding a reading, as the engine loop would. */
   function mountReading(reading) {
     /** @type {Function} */
     let dispatch;
@@ -122,33 +90,26 @@ describe('LiveScreen injector readings with a staged port kit', () => {
       dispatch = d;
       return null;
     };
-    const node = (
-      <LiveScreen
-        tachFullScaleRpm={7500}
-        onStart={noop} onStop={noop} onToggleSound={noop} onTestSound={noop} onThrottle={noop}
-      />
-    );
+    const node = <LiveBars fullScaleRpm={7500} redline={7000} />;
     const utils = render(<StoreProvider><Capture /></StoreProvider>);
     act(() => dispatch({
       type: ACTIONS.SET_SESSION_FIELD,
       field: 'live',
-      value: { ...makeLiveState(), live: { timing: 12, knock: false, ...reading } },
+      value: { ...makeLiveState(), running: true, live: { timing: 12, knock: false, ...reading } },
     }));
     utils.rerender(<StoreProvider><Capture />{node}</StoreProvider>);
     return utils;
   }
-  const gauge = (label) => screen.getByText(label).parentElement.textContent;
+  const meter = (label) => screen.getByText(label).parentElement.textContent;
 
-  it('reads the port bank\'s duty and pulse width when it is the busier one', () => {
+  it('reads the port bank\'s duty when it is the busier one', () => {
     mountReading({ pw: 2.4, duty: 20, portPw: 17.7, portDuty: 96 });
-    expect(gauge('DUTY')).toContain('96');
-    expect(gauge('INJ PW')).toContain('17.7');
+    expect(meter('Injector duty')).toContain('96');
   });
 
   it('reads the direct bank when there is no kit (the port fields are zero)', () => {
     mountReading({ pw: 6.1, duty: 42, portPw: 0, portDuty: 0 });
-    expect(gauge('DUTY')).toContain('42');
-    expect(gauge('INJ PW')).toContain('6.1');
+    expect(meter('Injector duty')).toContain('42');
   });
 });
 
@@ -173,70 +134,13 @@ describe('LiveEcuPanel data-log channels', () => {
   });
 });
 
-describe('StatsScreen', () => {
-  it('shows the career off the store, and says so when there is no pull to report', () => {
-    mount(<StatsScreen active onToggle={noop} scores={null} />);
-    expect(screen.getByText('BEST PULL')).toBeTruthy();
-    expect(screen.getByText('TOTAL SCORE')).toBeTruthy();
-    expect(screen.getByText(/No dyno pull logged yet/)).toBeTruthy();
-  });
-
-  it('reports which section it is when its header is clicked', () => {
-    const onToggle = vi.fn();
-    mount(<StatsScreen active={false} onToggle={onToggle} scores={null} />);
-    fireEvent.click(screen.getByText('Sandbox Stats & Last Pull'));
-    expect(onToggle).toHaveBeenCalledWith('stats');
-  });
-
-  // Fabricated figures, as in dyno-screens.test.jsx: no real scoring output for the
-  // default engine lands on these.
-  const scores = { pull: 4321, wasBest: true, tuning: { score: 91 }, engineer: { score: 12 } };
-
-  it('heads the last-pull tiles plainly while they are still about the car on screen', () => {
-    mountWithResult(<StatsScreen active onToggle={noop} scores={scores} />);
-    expect(screen.getByText('LAST PULL')).toBeTruthy();
-    expect(screen.queryByText(/HAS CHANGED/)).toBeNull();
-  });
-
-  it('says the build has changed rather than dropping the tiles or re-grading them', () => {
-    // HOME has no room for a paragraph, so the heading IS the disclosure here. The
-    // figures stay: they are the previous pull, which is the thing the player is
-    // comparing against. What must never happen is showing them under a bare "LAST
-    // PULL" as though they described the build now selected.
-    mountWithResult(<StatsScreen active onToggle={noop} scores={scores} scoresStale />);
-    expect(screen.getByText('LAST PULL · SETUP HAS CHANGED SINCE')).toBeTruthy();
-    expect(screen.getByText('4321')).toBeTruthy();
-  });
-});
-
-describe('HealthScreen', () => {
-  it('meters the three components off the store', () => {
-    mount(<HealthScreen active onToggle={noop} overallHealth={100} needsMafRecal={false} />);
-    expect(screen.getAllByRole('meter')).toHaveLength(3);
-    // The MAF warning belongs to the build, not to wear, so it is absent on a stock one.
-    expect(screen.queryByRole('note')).toBeNull();
-  });
-
-  it('raises the MAF warning when the shell says the plumbing moved', () => {
-    mount(<HealthScreen active onToggle={noop} overallHealth={100} needsMafRecal />);
-    expect(within(screen.getByRole('note')).getByText('FUEL')).toBeTruthy();
-  });
-
-  it('reports which section it is when its header is clicked', () => {
-    const onToggle = vi.fn();
-    mount(<HealthScreen active={false} onToggle={onToggle} overallHealth={100} needsMafRecal={false} />);
-    fireEvent.click(screen.getByText('Engine Health'));
-    expect(onToggle).toHaveBeenCalledWith('health');
-  });
-});
-
 describe('LearnScreen', () => {
   it('renders the guide with no store read at all', () => {
     // Deliberately NOT wrapped in a store: this screen is constant, and a store read
     // creeping into it is exactly what would put it back in the 20 Hz re-render path.
     render(<LearnScreen active onToggle={noop} />);
-    expect(screen.getByText('PART 1 · FUNDAMENTALS')).toBeTruthy();
-    expect(screen.getByText('PART 3 · THE TUNING PROCESS')).toBeTruthy();
+    expect(screen.getByText('Part 1: Fundamentals')).toBeTruthy();
+    expect(screen.getByText('Part 3: The tuning process')).toBeTruthy();
   });
 
   it('is memoised, so a live-engine tick does not walk all thirty-nine articles', () => {
@@ -259,21 +163,6 @@ describe('LearnScreen', () => {
   });
 });
 
-describe('RealCarScreen', () => {
-  it('carries the reference build\'s real-world articles and names its own section', () => {
-    const onToggle = vi.fn();
-    render(<RealCarScreen active onToggle={onToggle} />);
-    for (const title of [
-      'What the tables are called on real software',
-      'A real tuning session, in order',
-      'Reading a real log — it is messier than this one',
-      'What this simulator cannot teach you',
-    ]) expect(screen.getByText(title)).toBeTruthy();
-    fireEvent.click(screen.getByText('Taking It To A Real Car'));
-    expect(onToggle).toHaveBeenCalledWith('realcar');
-  });
-});
-
 describe('the Learn guide', () => {
   it('opens its maths part with the reference build\'s plain-English symbol key', () => {
     render(<LearnScreen active onToggle={() => {}} />);
@@ -282,8 +171,8 @@ describe('the Learn guide', () => {
 
   it('explains what the dyno\'s two numbers are before its reading list', () => {
     render(<LearnScreen active onToggle={() => {}} />);
-    expect(screen.getByText('37. Horsepower and torque: two views of one number')).toBeTruthy();
-    expect(screen.getByText('38. Further reading on engine management')).toBeTruthy();
-    expect(screen.getByText('39. What this simulator simplifies')).toBeTruthy();
+    expect(screen.getByText('32. Horsepower and torque: two views of one number')).toBeTruthy();
+    expect(screen.getByText('33. Further reading on engine management')).toBeTruthy();
+    expect(screen.getByText('34. What this simulator simplifies')).toBeTruthy();
   });
 });

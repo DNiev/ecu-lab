@@ -1,5 +1,5 @@
 /**
- * The engine the tutorial and the Tuning Course talk about: the Nissan VQ35DE Rev-Up, loaded
+ * The engine the tutorial and the Learn guide talk about: the Nissan VQ35DE Rev-Up, loaded
  * as a player loads it from BUILD (and the engine a practice mission puts on the bench).
  * SANDBOX opens with no engine, so the lessons name a prebuilt one the player can pick;
  * the old default engine is not in the catalogue and no player could have matched it.
@@ -19,6 +19,7 @@ import {
   applyPreset, calibrationAdvice, intakeCamAt, layoutById, readEcuTable, isLocatable, presetById, simulateSweep, veCorrections, veSamplesFromPull,
 } from '../../sim/index.js';
 import { eventBands } from '../components/eventBands.js';
+import { problemsOf } from '../components/fixOrder.js';
 import { makeInitialState } from '../state/initialState.js';
 import { pullInputs } from '../state/pullInputs.js';
 import { ACTIONS, reducer } from '../state/reducer.js';
@@ -39,7 +40,7 @@ const lessonStart = () => reducer(makeInitialState(), { type: ACTIONS.APPLY_PRES
  * @property {object[]} chartData DYNO's curves, shaped as the shell shapes them
  * @property {object[]} bands the pull's event bands on the chart
  * @property {number} wholePullCount events that belong to the whole pull, not an RPM
- * @property {{pull: object[], live: object[], airModel: 'blend'|'sd'|'maf', pullInfo: {state: 'none'|'stale'|'part-load'|'unused'|'ok'}, onApply: (share: number) => void}} veLog
+ * @property {{pull: object[], live: object[], airModel: 'blend'|'sd'|'maf'|'alphan', pullInfo: {state: 'none'|'stale'|'part-load'|'unused'|'ok'}, onApply: (share: number) => void}} veLog
  *   TUNE › AIRFLOW's log correction, fed from this pull
  * @property {ReturnType<typeof import('../../sim/index.js').deriveEngine>} derived
  * @property {(rpm: number, kpa: number) => number} veTruth the engine's real breathing (for the tutorial's own maths, never shown as a tuning aid)
@@ -70,7 +71,7 @@ export function runDemo(key, scenario = (s) => s) {
     octaneBonus: fuel.bonus, fuel, mods: base.build.mods, turboOn: base.build.turboOn,
     boostCurve: base.build.boostCurve, compressor: args.compressor,
     turbine: args.turbine, injectorCc: args.injectorCc, ecuInjectorCc: base.build.ecuInjectorCc,
-    mafScalar: base.build.mafScalar, mafErrorBase, pull: advisorPull,
+    exhaustDia: args.exhaustDia, mafScalar: base.build.mafScalar, mafErrorBase, pull: advisorPull,
   });
   const chartData = result.points.map((p) => ({
     rpm: p.rpm, hp: p.hp, torque: p.torque, afr: p.afr, afrCommanded: p.afrCommanded,
@@ -81,9 +82,9 @@ export function runDemo(key, scenario = (s) => s) {
   const demo = {
     state, result, calAdvice, chartData, derived, veTruth, fuel,
     bands: eventBands(result.events),
-    wholePullCount: result.events.filter((e) => !isLocatable(e)).length,
+    wholePullCount: problemsOf(result.events).filter((e) => !isLocatable(e)).length,
     veLog: {
-      pull, live: [], airModel: /** @type {'blend'|'sd'|'maf'} */ (base.tune.ecu?.config?.airModel ?? 'blend'),
+      pull, live: [], airModel: /** @type {'blend'|'sd'|'maf'|'alphan'} */ (base.tune.ecu?.config?.airModel ?? 'blend'),
       pullInfo: { state: /** @type {'ok'|'unused'} */ (pull.length ? 'ok' : 'unused') },
       // The sandbox's own table is what a snippet's APPLY changes; this is only its label.
       onApply: () => {},
