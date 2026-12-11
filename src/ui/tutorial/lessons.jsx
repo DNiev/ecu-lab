@@ -118,7 +118,7 @@ function FindYourWay() {
           { at: '[data-tour="strip-last-pull"]', text: 'LAST PULL: the peak power of your most recent dyno pull.' },
           { at: '[data-tour="strip-health"]', text: 'HEALTH: knock, heat and pressure wear the engine. The wrench next to it repairs it.' },
         ]}
-        caption="The nav and the status strip. HOME has your jobs and the Learn articles; LIVE runs the engine in real time; DRAG puts it in a car."
+        caption="The nav and the status strip. HOME has your jobs and the Learn articles; LIVE runs the engine in real time; CAREER is a tuning shop of your own."
       >
         <div style={{ height: 320, display: 'flex', flexDirection: 'column' }}>
           <AppShell route={{ view: 'app', tab: 'tune', section: 'airflow' }} onNavigate={() => {}} onTutorial={() => {}} onRepair={() => {}}>
@@ -467,7 +467,9 @@ function VeFromLogs() {
   const col = lessonCol(5500);
   const m = veCellMaths(d, row, col);
   const table = d.state.tune.ve[row][col];
-  const truth = d.veTruth(5500, 100);
+  // Where the intake's gain really is: the manifold pressure at the same speed, stock and fitted.
+  const mapStock = Math.round(pointAt(stock(), 5500).map);
+  const mapFitted = Math.round(pointAt(d, 5500).map);
   return (
     <>
       <Goal learn="correct the VE table from a log, and follow the maths for one cell." need="Lesson 4.1." />
@@ -485,7 +487,7 @@ function VeFromLogs() {
           { at: 'table[aria-label="Logged VE error by cell, percent"]', text: 'How far each logged cell is off. Positive: the engine got more air than the table thought. Dots: no data, no change.' },
           { at: '[data-tour="velog-apply"]', text: 'APPLY HALF is what tuners do: apply half, pull again, repeat until every cell is within 2–3%.' },
         ]}
-        caption="The real AIRFLOW page after the intake pull. Select a cell and open the advisor to see its maths; the worked example below is the same calculation. APPLY HALF works here too, on this copy only: watch the table change and the panel ask for a new pull."
+        caption="The real AIRFLOW page after the intake pull. Select a cell and open the advisor to see its maths; the worked example below is the same calculation. APPLY HALF is greyed out here, as it is in the game after an intake: every logged cell is already within 2%, so there is nothing to apply."
       >
         <LiveAirflow demo={d} />
       </ScreenSnippet>
@@ -498,14 +500,14 @@ function VeFromLogs() {
           ['New VE', `${n1(table)} × ${m.ratio.toFixed(3)} = ${n1(table * m.ratio)}%`],
           ['Applying half', `${n1(table + (table * m.ratio - table) / 2)}%`],
         ]}>
-          The wideband alone says the engine got {((m.lambdaRatio - 1) * 100).toFixed(0)}% more air than planned. Most of that is the MAF misreading, not the engine breathing better. With the MAF part taken out, the log asks for {((m.ratio - 1) * 100).toFixed(1)}%, and the intake really did raise VE here by {((truth / table - 1) * 100).toFixed(1)}%. Folding the MAF&apos;s 10% into VE would have to be undone the moment the MAF was fixed.
+          The wideband alone says the engine got {((m.lambdaRatio - 1) * 100).toFixed(0)}% more air than planned. Most of that is the MAF misreading, not the engine breathing better. With the MAF part taken out, the log asks for {((m.ratio - 1) * 100).toFixed(1)}%: next to nothing, and that is the right answer. VE is measured against manifold pressure, and an intake does not change how the cylinder fills at a given pressure. It loses less pressure on the way in, so more reaches the manifold ({mapStock} kPa stock, {mapFitted} kPa with it, at 5500 RPM), and a speed-density ECU already reads that from its MAP sensor. Folding the MAF&apos;s 10% into VE would have to be undone the moment the MAF was fixed.
         </Worked>
       )}
       <Do steps={[
         <>Fit <K>Cold Air Intake</K> on <K>BUILD › INDUCTION</K>, then run a pull.</>,
         <>Open <K>TUNE › AIRFLOW</K>. Under the table, <K>CORRECT VE FROM LOGS</K> now has samples.</>,
         <>Select the 5500 RPM, 100 kPa cell and open the advisor to see its maths.</>,
-        <>Press <K>APPLY HALF</K>. Pull again, and repeat until the panel says every cell is within 2%.</>,
+        <>If a cell is more than 2% out, press <K>APPLY HALF</K>, pull again, and repeat until the panel says every cell is within 2%. After an intake it already says so: what changed was the MAF reading, which Lesson 4.3 fixes.</>,
       ]} />
       <Did>You corrected a speed-density table from a wideband log, the way it is done on real cars, and you can check the software&apos;s working by hand.</Did>
       <Trouble items={[
@@ -514,7 +516,7 @@ function VeFromLogs() {
         ['The error came back after I applied it.', 'Applying half leaves half: that is the point. Pull again and apply again. It converges in two or three passes.'],
       ]} />
       <Aside title="Why only half?">
-        <p>Each logged point is shared among the four cells around it, and the mixture itself moves a little between cells. Trusting one pass completely tends to overshoot. Half-steps converge without overshooting, and the game resets the fuel trims when you apply, because they had been covering the same error. Learn article 42 goes through the whole method.</p>
+        <p>Each logged point is shared among the four cells around it, and the mixture itself moves a little between cells. Trusting one pass completely tends to overshoot. Half-steps converge without overshooting, and the game resets the fuel trims when you apply, because they had been covering the same error. Learn article 37 goes through the whole method.</p>
       </Aside>
     </>
   );
@@ -633,8 +635,8 @@ function TheRest() {
       <P>Fit a sensor on BUILD and tell the ECU a different one on TUNE › SENSORS, and it acts on a wrong number without knowing. The classic: a 1-bar MAP sensor on a turbo engine never sees boost, and fuels too little under it. Each page warns you when the two differ.</P>
       <H>LIVE</H>
       <P>The ECU running in real time. Start the engine, rev it, watch idle hold when the A/C switches on, try launch control, break a sensor on purpose and see what the protections do. Its datalog records every channel, and TUNE › AIRFLOW corrects part-throttle VE from it the same way it does from a pull.</P>
-      <H>DRAG and the scores</H>
-      <P>Every pull is graded on Tuning (how clean the calibration is) and Engineer (how sound the build is), combined with real output into a Pull Score with no ceiling. On DRAG the engine goes into a car: trap speed measures power, the 60-foot time measures traction, and the fastest engine does not always win.</P>
+      <H>The scores</H>
+      <P>Every pull is graded on Tuning (how clean the calibration is) and Engineer (how sound the build is), combined with real output into a Pull Score with no ceiling. In CAREER a customer's car is graded the same way when you hand it back: on what it makes, whether it is safe, and whether its engine still runs.</P>
       <Did>You have seen every part of the game and know which lesson to come back to for each.</Did>
     </>
   );
@@ -648,7 +650,7 @@ function NextSteps() {
       <H>Practise</H>
       <P>The practice missions (below) put you in the real game with a checklist that ticks itself as you go. Start with <b>Your first pull</b>.</P>
       <H>Go deeper</H>
-      <P>HOME › Learn How It Works has the whole subject in numbered articles. Good next reads: 12 (the tuning loop), 14 (every datalog column), 42 (correcting VE from logs, in depth), 44 (troubleshooting by symptom) and 45 (a full worked session).</P>
+      <P>HOME › Learn How It Works has the whole subject in numbered articles. Good next reads: 12 (the tuning loop), 14 (every datalog column), 37 (correcting VE from logs, in depth), 39 (troubleshooting by symptom) and 40 (a full worked session).</P>
       <H>Real cars</H>
       <P>CAREER gives you a tuning shop of your own. Customers bring cars with real faults and describe what the car does, not what is wrong with it. Every fault is one this course taught you to diagnose. Training opens more of the ECU, and a dyno, more lifts and better tools open bigger jobs.</P>
       <Did>That is the course done. The loop is always the same: build it, set the tables, pull it, read the log, change one thing.</Did>
@@ -693,7 +695,7 @@ export const CHAPTERS = [
   ] },
   { id: 'beyond', title: 'Limits, and the rest of the game', minutes: 5, lessons: [
     { id: 'limits', title: 'What you cannot tune away', Body: Limits },
-    { id: 'the-rest', title: 'The rest of TUNE, LIVE and DRAG', Body: TheRest },
+    { id: 'the-rest', title: 'The rest of TUNE and LIVE', Body: TheRest },
     { id: 'next', title: 'Where to go next', Body: NextSteps },
   ] },
 ];

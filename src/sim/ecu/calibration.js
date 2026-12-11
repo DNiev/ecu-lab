@@ -135,11 +135,14 @@ export function defaultEcuCalibration({ derived = {}, gate = { type: 'electronic
       accel: curve(TPS_RATE_AXIS, (r) => Math.min(16, r * 0.022)),
       accelColdMult: curve(ECT_AXIS, (t) => Math.max(1, 2.0 - t * 0.0125)),
       accelDecayS: 0.35,
-      decelEnlean: 0.6,
+      decelEnlean: 1,
       dfcoEnabled: true,
       dfcoEnterRpm: 1850,
       dfcoExitRpm: 1600,
-      dfcoMinEctC: 45,
+      dfcoMinEctC: -10,
+      // Cut and return speeds raised with the engine cold (a calibration: the patents give
+      // the mechanism, not this table): +600 RPM at 20 °C, nothing once warm.
+      dfcoColdRpm: curve(ECT_AXIS, (t) => Math.max(0, Math.round((70 - t) * 12))),
       cylTrim: Array.from({ length: cyl }, () => 0),
       bankTrim: [0, 0],
       comp: map2(rpmAx, mapAx, () => 100),
@@ -164,6 +167,13 @@ export function defaultEcuCalibration({ derived = {}, gate = { type: 'electronic
       cylTrim: Array.from({ length: cyl }, () => 0),
       crankingDeg: 8,
       decelRetard: 0,
+      // The overrun burble ("pops and bangs"): off, as every factory calibration ships it.
+      burbleEnabled: false,
+      burbleSparkDeg: -15,
+      burbleMinRpm: 1800,
+      burbleMaxRpm: 5500,
+      burbleSeconds: 3,
+      burbleAirPct: 3,
       dwell: curve(VOLT_AXIS, (v) => Math.min(5.5, 3.0 * Math.pow(14 / v, 1.2))),
       knockEnabled: true,
       knockMaxRetard: COEFF.MAX_KNOCK_RETARD,
@@ -209,19 +219,25 @@ export function defaultEcuCalibration({ derived = {}, gate = { type: 'electronic
     },
     idle: {
       target: curve(ECT_AXIS, () => 800),
-      baseAir: curve(ECT_AXIS, (t) => Math.max(10, 13 - t * 0.06)),
-      startHoldS: 0.8,
-      gainUp: 0.003,
-      gainDown: 0.001,
-      damp: 0.04,
+      // Idle air is throttle opening (throttle.js): a plate's open area grows quickly off its
+      // rest, so a warm engine idles on about 3%, a cold one on a little more.
+      baseAir: curve(ECT_AXIS, (t) => Math.max(2.7, 3.8 - t * 0.0135)),
+      startHoldS: 0.4,
+      gainUp: 0.00135,
+      gainDown: 0.00045,
+      damp: 0.018,
       bleed: COEFF.IDLE_BLEED_RATE,
+      // The spark a closed throttle idles on, short of MBT so the idle controller has spark
+      // to add when a load lands: Nissan's VQ35DE service manual sets 15 ± 5° BTDC at idle.
+      // Blended in below IDLE_SPARK_MAX_RPM; above it the spark table runs.
+      sparkBase: curve(ECT_AXIS, () => 15),
       sparkGain: COEFF.IDLE_SPARK_GAIN,
       sparkLimit: COEFF.IDLE_SPARK_LIMIT,
       acRpmAdd: 50,
-      acAirAdd: 2.5,
-      elecAirAdd: 1.2,
+      acAirAdd: 1.1,
+      elecAirAdd: 0.55,
       antiStallRpm: 200,
-      antiStallAir: 2,
+      antiStallAir: 0.9,
       tpsIdlePct: 3,
     },
     limiter: {
@@ -232,14 +248,12 @@ export function defaultEcuCalibration({ derived = {}, gate = { type: 'electronic
       throttleCutRpm: 0,
       coldLimitRpm: 0,
       coldBelowC: 60,
-      speedLimitKph: 0,
     },
     arc: {
       launchEnabled: false,
       launchRpm: 4500,
       launchRestoreRpm: 4300,
       launchTiming: -6,
-      ffsEnabled: false,
     },
     // Nitrous control, for a kit on BUILD. The window is where a real controller sprays:
     // not before the engine can take the hit (low RPM is where nitrous breaks parts and
@@ -305,10 +319,6 @@ export function defaultEcuCalibration({ derived = {}, gate = { type: 'electronic
       limitByGear: curve(GEAR_AXIS, () => 2000),
       limitByRpm: curve(rpmAx, () => 2000),
       method: 'spark',
-      tcEnabled: false,
-      tcSlipPct: 12,
-      tcGain: 2.5,
-      tcMethod: 'spark',
     },
   };
 }
@@ -330,6 +340,7 @@ export function defaultEcuCalibration({ derived = {}, gate = { type: 'electronic
  * @property {{id: string, label: string}[]} [options]
  * @property {string} help what it physically does — never a promise of power
  * @property {boolean} [pro] an advanced setting, collapsed until asked for
+ * @property {'wet'|'dry'} [nitrousKit] offered only for this kind of nitrous kit
  * @property {string} [needs] hardware that must be fitted for the setting to apply, e.g. 'portKit'
  */
 
@@ -377,13 +388,15 @@ export const ECU_META = [
   { path: 'fuel.accelDecayS', section: 'fuel', group: 'Transient', label: 'Accel enrichment decay', kind: 'number', unit: 's', min: 0.05, max: 2, step: 0.05, decimals: 2, pro: true,
     help: 'How long the added fuel lasts. It should match how long the wall film takes to build.' },
   { path: 'fuel.decelEnlean', section: 'fuel', group: 'Transient', label: 'Decel enleanment', kind: 'number', unit: '×', min: 0, max: 2, step: 0.05, decimals: 2, pro: true,
-    help: 'Fuel removed when the throttle closes, as a share of what the same rate would add on opening. The wall film gives its fuel back as the manifold empties, so without this a lift goes rich.' },
+    help: 'How much of the port wall film\'s returning fuel the ECU takes out of its injections, for as long as the film drains: 1 is all of what its film model estimates. The film gives its fuel back as the manifold empties after a lift, most of all on a cold engine, so with less a lift goes rich, and a cold overrun goes rich enough to misfire and pop in the exhaust.' },
   { path: 'fuel.dfcoEnabled', section: 'fuel', group: 'Transient', label: 'Overrun fuel cut', kind: 'bool', options: onOff,
     help: 'Closed throttle above idle, the injectors switch off entirely: engine braking, no fuel burned.' },
   { path: 'fuel.dfcoEnterRpm', section: 'fuel', group: 'Transient', label: 'Fuel cut above', kind: 'number', unit: 'RPM', min: 1000, max: 4000, step: 50, pro: true,
     help: 'Engine speed above which a closed throttle cuts fuel.' },
   { path: 'fuel.dfcoExitRpm', section: 'fuel', group: 'Transient', label: 'Fuel back on below', kind: 'number', unit: 'RPM', min: 900, max: 3500, step: 50, pro: true,
     help: 'Fuel returns below this, early enough that the engine catches before idle.' },
+  { path: 'fuel.dfcoColdRpm', section: 'fuel', group: 'Transient', label: 'Fuel cut speeds raised when cold', kind: 'curve', unit: 'RPM', xLabel: 'Coolant °C', min: 0, max: 2000, step: 50, pro: true,
+    help: 'Added to both the fuel-cut and fuel-return speeds on a cold engine, as factory calibrations do: the overrun still cuts fuel cold, so a closed throttle does not feed charges too thin to light, and the fuel comes back early enough that the engine does not stall. Take it to zero and lower the coolant limit, or raise the limit, and a cold overrun keeps its fuel: it runs rich, misfires and pops.' },
   { path: 'fuel.comp', section: 'fuel', group: 'Fuel compensation', label: 'Fuel compensation', kind: 'map', unit: '%', xLabel: 'RPM', yLabel: 'MAP kPa', min: 50, max: 150, step: 0.5, decimals: 1,
     help: 'Fine correction on the final pulse, by speed and load — 100 is the calculated fuel, above adds, below removes. Nissan ECUs tune the last few percent here after the airflow model is right; it is a correction on top of the model, not a replacement for it.' },
   { path: 'fuel.targetDelayS', section: 'fuel', group: 'Fuel compensation', label: 'Target lookup delay', kind: 'number', unit: 's', min: 0, max: 2, step: 0.05, decimals: 2,
@@ -429,6 +442,18 @@ export const ECU_META = [
     help: 'Fixed spark while the starter turns the engine. Too much advance at cranking speed fights the starter.' },
   { path: 'ignition.decelRetard', section: 'spark', group: 'Special cases', label: 'Overrun retard', kind: 'number', unit: '°', min: 0, max: 20, step: 1, pro: true,
     help: 'Timing taken out on a closed throttle with fuel still on, for a softer transition into engine braking.' },
+  { path: 'ignition.burbleEnabled', section: 'spark', group: 'Overrun burble', label: 'Burble (pops on overrun)', kind: 'bool', options: onOff,
+    help: 'On a closed throttle the ECU keeps fuelling instead of cutting fuel, cracks the throttle for air, and fires the spark long after top dead centre. The flame is still crossing the chamber when the exhaust valve opens, so the charge finishes burning in the manifold: the pops. It costs EGT, turbine and catalyst heat; no factory calibration ships it.' },
+  { path: 'ignition.burbleSparkDeg', section: 'spark', group: 'Overrun burble', label: 'Burble timing', kind: 'number', unit: '° BTDC', min: -35, max: 10, step: 1,
+    help: 'The spark on the overrun, negative after top dead centre. About -10 is a soft crackle; -20 to -30 sends most of the charge into the manifold still burning, the loud bangs, and the hottest exhaust.' },
+  { path: 'ignition.burbleMinRpm', section: 'spark', group: 'Overrun burble', label: 'Burble above', kind: 'number', unit: 'RPM', min: 1000, max: 5000, step: 100, pro: true,
+    help: 'No burble below this: the engine is handed back to the idle control.' },
+  { path: 'ignition.burbleMaxRpm', section: 'spark', group: 'Overrun burble', label: 'Burble below', kind: 'number', unit: 'RPM', min: 2000, max: 9000, step: 100, pro: true,
+    help: 'No burble above this: a lift at high RPM fuel-cuts first, and burbles as it falls through the window.' },
+  { path: 'ignition.burbleSeconds', section: 'spark', group: 'Overrun burble', label: 'Burble lasts', kind: 'number', unit: 's', min: 0.5, max: 10, step: 0.5, decimals: 1,
+    help: 'How long after the throttle closes the burble runs, then the normal overrun fuel cut takes over. Longer is more pops and more heat in the exhaust.' },
+  { path: 'ignition.burbleAirPct', section: 'spark', group: 'Overrun burble', label: 'Burble throttle', kind: 'number', unit: '%', min: 0, max: 10, step: 0.5, decimals: 1, pro: true,
+    help: 'The throttle the ECU holds open on the overrun so there is air to burn. More air, bigger pops, less engine braking.' },
   { path: 'ignition.dwell', section: 'spark', group: 'Coil', label: 'Dwell', kind: 'curve', unit: 'ms', xLabel: 'Battery V', min: 0.5, max: 8, step: 0.1, decimals: 1,
     help: 'How long the coil charges before each spark. The coil stores ½LI², and the voltage it can reach grows with that energy. Boost and advance raise the voltage the gap needs; too little dwell and the spark blows out.' },
   { path: 'ignition.knockEnabled', section: 'spark', group: 'Knock control', label: 'Knock control', kind: 'bool', options: onOff,
@@ -456,8 +481,8 @@ export const ECU_META = [
 
   // ---- AIRFLOW ----
   { path: 'config.airModel', section: 'airflow', group: 'Load calculation', label: 'Air-mass strategy', kind: 'enum',
-    options: [{ id: 'blend', label: 'Speed-density + MAF trim' }, { id: 'sd', label: 'Speed-density' }, { id: 'maf', label: 'MAF' }],
-    help: 'How the ECU works out air per cylinder. Speed-density uses MAP, IAT and the VE table; MAF measures airflow directly and ignores VE. The default is the original model: VE for fuel, the MAF\'s error feeding the trims.' },
+    options: [{ id: 'blend', label: 'Speed-density + MAF trim' }, { id: 'sd', label: 'Speed-density' }, { id: 'maf', label: 'MAF' }, { id: 'alphan', label: 'Alpha-N (throttle position)' }],
+    help: 'How the ECU works out air per cylinder. Speed-density uses MAP, IAT and the VE table; MAF measures airflow directly and ignores VE. Alpha-N reads the VE, spark and mixture tables by throttle opening instead of MAP, and works the air out from the barometric pressure: the usual first step converting a carburetted engine, and the choice for big cams and individual throttle bodies, whose manifold pressure is too unsteady to read at idle. It cannot see boost, a blocked filter or a different intake, only where the blade is, so the VE table carries all of that and must be retuned for it. The load rows then mean throttle opening. The default is the original model: VE for fuel, the MAF\'s error feeding the trims.' },
   { path: 'config.cylinderModel', section: 'airflow', group: 'Load calculation', label: 'Model cylinder-to-cylinder distribution', kind: 'bool', options: onOff,
     help: 'Solve each cylinder separately. Real intake manifolds feed some runners better than others and middle cylinders run hotter, so cylinders differ in mixture and knock limit. Slower to compute.' },
   { path: 'airflow.mafTrim', section: 'airflow', group: 'MAF', label: 'MAF transfer correction', kind: 'curve', unit: '%', xLabel: 'Airflow g/s', min: -30, max: 30, step: 0.5, decimals: 1,
@@ -474,7 +499,7 @@ export const ECU_META = [
     options: [{ id: 'closed', label: 'Closed loop (target + PI)' }, { id: 'open', label: 'Open loop (duty table only)' }],
     help: 'Open loop, the wastegate gets the duty in the table and boost is whatever that holds. Closed loop, the ECU compares boost to target and corrects the duty.' },
   { path: 'boost.throttleScale', section: 'boost', group: 'Target', label: 'Target by throttle', kind: 'curve', unit: '%', xLabel: 'Throttle %', min: 0, max: 100, step: 1,
-    help: 'How much of the BUILD boost target is requested at each throttle opening.' },
+    help: 'How much of the Boost target curve (at the top of this page) is requested at each throttle opening.' },
   { path: 'boost.gearLimit', section: 'boost', group: 'Target', label: 'Boost limit by gear', kind: 'curve', unit: 'psi', xLabel: 'Gear', min: 0, max: 40, step: 0.5, decimals: 1,
     help: 'Most boost allowed in each gear. First and second are traction-limited: torque the tyre cannot use is just wheelspin. The dyno pulls in 4th.' },
   { path: 'boost.iatComp', section: 'boost', group: 'Target', label: 'Intake temperature compensation', kind: 'curve', unit: 'psi', xLabel: 'IAT °C', min: -15, max: 5, step: 0.5, decimals: 1,
@@ -487,7 +512,7 @@ export const ECU_META = [
     help: 'Duty accumulated per psi of error per second. It removes steady error, but winds up while the turbo spools and overshoots when it arrives.' },
   { path: 'boost.iWindowPsi', section: 'boost', group: 'Closed loop', label: 'Integral active within', kind: 'number', unit: 'psi', min: 0.5, max: 30, step: 0.5, decimals: 1, pro: true,
     help: 'The integrator only runs this close to target — the usual defence against wind-up while spooling.' },
-  { path: 'boost.maxDuty', section: 'boost', group: 'Closed loop', label: 'Maximum duty', kind: 'number', unit: '%', min: 0, max: 100, step: 1, pro: true,
+  { path: 'boost.maxDuty', section: 'boost', group: 'Closed loop', label: 'Maximum duty', kind: 'number', unit: '%', min: 0, max: 100, step: 1,
     help: 'The most duty the controller may command.' },
   { path: 'boost.rampPsiS', section: 'boost', group: 'Closed loop', label: 'Target ramp rate', kind: 'number', unit: 'psi/s', min: 1, max: 200, step: 1, pro: true,
     help: 'How fast the target may rise — a gentler ramp is easier on traction and on the controller.' },
@@ -524,6 +549,8 @@ export const ECU_META = [
     help: 'How fast air is removed when idle is high.' },
   { path: 'idle.damp', section: 'idle', group: 'Airflow', label: 'Damping', kind: 'number', min: 0, max: 0.05, step: 0.0005, decimals: 4, pro: true,
     help: 'Opposes fast changes in engine speed so the controller does not chase its own overshoot.' },
+  { path: 'idle.sparkBase', section: 'idle', group: 'Spark', label: 'Idle spark', kind: 'curve', unit: '°', xLabel: 'Coolant °C', min: -10, max: 45, step: 0.5, decimals: 1,
+    help: 'The spark the engine idles on with the throttle shut, in place of the spark table, blended in as the revs fall toward idle. Factory calibrations idle well short of best torque (Nissan sets 15° BTDC on the VQ35DE): it takes more air to hold the speed, which steadies the idle, and it leaves spark in reserve for the idle controller to add when the A/C or a steering load lands. Advance it to best torque and the engine idles on less air, with nothing in hand.' },
   { path: 'idle.sparkGain', section: 'idle', group: 'Spark', label: 'Idle spark gain', kind: 'number', unit: '°/RPM', min: 0, max: 0.1, step: 0.002, decimals: 3,
     help: 'Spark moves torque on the very next firing, air takes several cycles to arrive. Idle spark catches fast dips; air handles the slow drift.' },
   { path: 'idle.sparkLimit', section: 'idle', group: 'Spark', label: 'Idle spark authority', kind: 'number', unit: '°', min: 0, max: 25, step: 1,
@@ -552,10 +579,10 @@ export const ECU_META = [
     help: 'Nitrous stays off on a cold engine: cold fuel does not atomise, the mixture runs uneven between cylinders, and the rings and pistons are not up to size.' },
   { path: 'nitrous.retardDeg', section: 'nitrous', group: 'Spark', label: 'Retard while spraying', kind: 'number', unit: '°', min: 0, max: 20, step: 0.5, decimals: 1,
     help: 'Degrees pulled from the whole spark table while nitrous flows. The extra oxygen burns faster and hotter and the cylinder pressure rises, so the knock limit drops. The rule of thumb is about 2° per 50 hp of shot; the pull log shows whether this engine needs more.' },
-  { path: 'nitrous.dryFuelPct', section: 'nitrous', group: 'Fuel', label: 'Dry kit fuel', kind: 'number', unit: '%', min: 0, max: 200, step: 5,
+  { path: 'nitrous.dryFuelPct', section: 'nitrous', group: 'Fuel', label: 'Dry kit fuel', kind: 'number', unit: '%', min: 0, max: 200, step: 5, nitrousKit: 'dry',
     help: 'A dry kit sprays only nitrous; the ECU must add the fuel through the injectors. 100% adds what the kit is made for: the fuel for its rated shot, a little rich. Less runs the nitrous lean, which melts pistons. It has no effect on a wet kit, which brings its own fuel.' },
   { path: 'nitrous.fuelTrimPct', section: 'nitrous', group: 'Fuel', label: 'Fuel correction while spraying', kind: 'number', unit: '%', min: -100, max: 100, step: 1,
-    help: 'Injector fuel added or taken out while the nitrous flows, as a share of the fuel the shot needs, so it follows the dose and the rev range. On a wet kit this is usually a reduction: the kit brings its own fuel, and the nitrous vapour takes up room the air would have had, which a speed-density ECU cannot see, so it keeps fuelling for air that is not there. The pull log suggests a number when the mixture goes rich or lean on the spray.' },
+    help: 'Injector fuel added or taken out while the nitrous flows, as a share of the fuel the shot needs, so it follows the dose and the rev range. On a wet kit this is usually a reduction: the kit is jetted rich on purpose (about λ 0.80 on its own), and the nitrous vapour takes up room the air would have had, which a speed-density ECU cannot see, so it keeps fuelling for air that is not there. Together they run a 50 shot about 6% richer than your AFR table asks for. This is the setting that brings the spray back to your target: the AFR table moves the spray and the no-spray mixture together, so leaning it to fix the spray leaves the engine lean when the nitrous stops. Take out too much and the lean cut shuts the nitrous off. The pull log suggests a number when the mixture goes rich or lean on the spray.' },
   { path: 'nitrous.startPct', section: 'nitrous', group: 'Progressive', label: 'Start at', kind: 'number', unit: '%', min: 10, max: 100, step: 5,
     help: 'How much of the shot is sprayed the moment the window opens. A progressive controller pulses the solenoids to ramp the shot in rather than hit the tyres and the crank with all of it at once. 100% is on/off.' },
   { path: 'nitrous.rampS', section: 'nitrous', group: 'Progressive', label: 'Ramp to full over', kind: 'number', unit: 's', min: 0, max: 5, step: 0.1, decimals: 1,
@@ -575,8 +602,6 @@ export const ECU_META = [
     help: 'The electronic throttle starts closing this far below the fuel cut, so the engine eases onto the limit instead of bouncing off it. Zero leaves it off.' },
   { path: 'limiter.coldLimitRpm', section: 'protect', group: 'Rev limiter', label: 'Cold rev limit', kind: 'number', unit: 'RPM', min: 0, max: 8000, step: 100, pro: true,
     help: 'A lower limit until the engine is warm — cold oil is thick and piston clearances are wide. Zero leaves it off.' },
-  { path: 'limiter.speedLimitKph', section: 'protect', group: 'Rev limiter', label: 'Vehicle speed limit', kind: 'number', unit: 'km/h', min: 0, max: 350, step: 5,
-    help: 'Fuel is cut above this road speed. It is a real calibration value on most road cars, and the drag strip will find it. Zero leaves it off.' },
   { path: 'limiter.restoreBandRpm', section: 'protect', group: 'Rev limiter', label: 'Restore band', kind: 'number', unit: 'RPM', min: 50, max: 800, step: 10, pro: true,
     help: 'How far below the cut revs must fall before fuel comes back.' },
   { path: 'protect.fanOnC', section: 'protect', group: 'Temperatures', label: 'Cooling fan on', kind: 'number', unit: '°C', min: 80, max: 110, step: 1,
@@ -642,27 +667,16 @@ export const ECU_META = [
   { path: 'torque.method', section: 'torque', group: 'Torque limits', label: 'Reduce torque with', kind: 'enum',
     options: [{ id: 'spark', label: 'Spark retard' }, { id: 'throttle', label: 'Throttle' }, { id: 'boost', label: 'Boost' }, { id: 'fuel', label: 'Cylinder cut' }],
     help: 'Spark is instant but burns later and hotter. Throttle is clean but takes a few cycles to empty the manifold. Boost is slowest. Cutting cylinders is instant and coarse.' },
-  { path: 'torque.tcEnabled', section: 'torque', group: 'Traction control', label: 'Traction control', kind: 'bool', options: onOff,
-    help: 'Compare driven-wheel speed to vehicle speed and take torque out when the tyre is spinning. Used on DRAG.' },
-  { path: 'torque.tcSlipPct', section: 'torque', group: 'Traction control', label: 'Target slip', kind: 'number', unit: '%', min: 2, max: 40, step: 1,
-    help: 'A tyre makes the most force with a little slip — typically 8–15%. Past it, grip falls away.' },
-  { path: 'torque.tcGain', section: 'torque', group: 'Traction control', label: 'Intervention gain', kind: 'number', min: 0.1, max: 10, step: 0.1, decimals: 1,
-    help: 'Torque removed per percent of excess slip. Too little and it spins; too much and it bogs.' },
-  { path: 'torque.tcMethod', section: 'torque', group: 'Traction control', label: 'Reduce torque with', kind: 'enum',
-    options: [{ id: 'spark', label: 'Spark retard' }, { id: 'throttle', label: 'Throttle' }, { id: 'boost', label: 'Boost' }, { id: 'fuel', label: 'Cylinder cut' }],
-    help: 'How fast the reduction arrives is the difference between catching the spin and chasing it.' },
 
-  // ---- LAUNCH (drag strip and LIVE) ----
+  // ---- LAUNCH (LIVE) ----
   { path: 'arc.launchEnabled', section: 'torque', group: 'Launch control', label: 'Launch control (two-step)', kind: 'bool', options: onOff,
-    help: 'With the clutch in and the throttle pinned, a second rev limiter holds the engine at the launch speed by cutting spark, with timing pulled hard. On DRAG it sets the launch RPM; in LIVE, arm it with the clutch.' },
+    help: 'With the clutch in and the throttle pinned, a second rev limiter holds the engine at the launch speed by cutting spark, with timing pulled hard. In LIVE, arm it with the clutch.' },
   { path: 'arc.launchRpm', section: 'torque', group: 'Launch control', label: 'Launch RPM', kind: 'number', unit: 'RPM', min: 1500, max: 8000, step: 100,
     help: 'Where the two-step holds the engine. Too low and it bogs off the line; too high and the tyre goes up in smoke.' },
   { path: 'arc.launchRestoreRpm', section: 'torque', group: 'Launch control', label: 'Launch restore', kind: 'number', unit: 'RPM', min: 1000, max: 8000, step: 100, pro: true,
     help: 'Where spark comes back: the hysteresis that makes a two-step pop.' },
   { path: 'arc.launchTiming', section: 'torque', group: 'Launch control', label: 'Launch timing', kind: 'number', unit: '°', min: -20, max: 20, step: 1,
     help: 'Spark on the two-step. Retarded far enough the burn is still going when the exhaust valve opens, so the manifold runs hot — the energy an anti-lag strategy uses to spool a turbo on the line.' },
-  { path: 'arc.ffsEnabled', section: 'torque', group: 'Launch control', label: 'Flat-foot shifting', kind: 'bool', options: onOff,
-    help: 'Change gear without lifting: the ECU cuts spark while the clutch is in, so the shift takes the time the gearbox needs and no more. Manual gearboxes only.' },
 
   // ---- SENSORS ----
   { path: 'sensors.map', section: 'sensors', group: 'Scaling', label: 'MAP sensor scaling', kind: 'enum',
@@ -711,4 +725,41 @@ export function setCal(cal, path, value) {
   const [head, ...rest] = path.split('.');
   if (rest.length === 0) return { ...cal, [head]: value };
   return { ...cal, [head]: setCal(cal?.[head] ?? {}, rest.join('.'), value) };
+}
+
+/** Stock values a later build changed, as [path, old stock, new stock]. */
+/** @type {[string, number, number][]} */
+const STOCK_CHANGES = [
+  ['fuel.dfcoMinEctC', 45, -10],
+  ['fuel.decelEnlean', 0.6, 1],
+];
+
+/** Lays the defaults under a saved section: fills keys that did not exist when it was saved. */
+function fillMissing(saved, fresh) {
+  if (saved == null) return fresh;
+  if (typeof fresh !== 'object' || Array.isArray(fresh) || typeof saved !== 'object' || Array.isArray(saved)) return saved;
+  // A curve or a map is one value: {x, z} or {x, y, z}, never merged key by key.
+  if ('z' in fresh || 'z' in saved) return saved;
+  const out = { ...saved };
+  for (const [k, v] of Object.entries(fresh)) out[k] = fillMissing(saved[k], v);
+  return out;
+}
+
+const getPath = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+
+/**
+ * Brings a saved ECU calibration up to this build: settings that did not exist when it was
+ * saved come in at their stock value, and a stock value a later build changed moves with it
+ * where the player left it at the old stock. Nothing the player set is touched.
+ * @param {object|null|undefined} cal a saved calibration
+ * @returns {object|null|undefined}
+ */
+export function upgradeEcuCalibration(cal) {
+  if (!cal || typeof cal !== 'object') return cal;
+  const cyl = cal.fuel?.cylTrim?.length ?? cal.ignition?.cylTrim?.length ?? 6;
+  let out = fillMissing(cal, defaultEcuCalibration({ derived: { cyl } }));
+  for (const [path, from, to] of STOCK_CHANGES) {
+    if (getPath(cal, path) === from) out = setCal(out, path, to);
+  }
+  return out;
 }

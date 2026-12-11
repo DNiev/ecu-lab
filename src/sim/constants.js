@@ -34,6 +34,13 @@ export const AMBIENT_K = 298;
 export const GAMMA_AIR = 1.4;
 
 /**
+ * Stoichiometric air-fuel ratio of gasoline by mass: the AFR the tables and gauges are read
+ * in, as tuners read them (an E85 engine's AFR is still quoted on this scale, as lambda × 14.7).
+ * Each fuel's own ratio is its `OCTANE_OPTS` entry.
+ */
+export const GASOLINE_STOICH = 14.7;
+
+/**
  * Speed of sound in ambient intake air, m/s.
  *
  * sqrt(gamma * R * T) — 346 m/s at 25 C. The reference the inlet Mach index is taken
@@ -51,6 +58,10 @@ export const AMBIENT_C = AMBIENT_K - KELVIN_OFFSET;
 
 /** Pounds per square inch to kilopascals. */
 export const PSI_TO_KPA = 6.895;
+/** Newton-metres per pound-foot. */
+export const NM_PER_LBFT = 1 / 0.7376;
+/** Watts per mechanical horsepower. */
+export const HP_TO_W = 745.7;
 
 /** Kilopascals per bar — cylinder pressures are conventionally quoted in bar. */
 export const KPA_PER_BAR = 100;
@@ -71,37 +82,6 @@ export const DRIVETRAIN_EFF = 0.85;
 /** Injector opening latency at ~13.5 V, ms. */
 export const INJ_DEADTIME_MS = 1.0;
 
-/** How strongly bore:stroke ratio biases the powerband. */
-export const CHAR_SCALE = 0.3;
-
-// --- Vehicle dynamics ---
-// The drag strip works in SI throughout: metres, seconds, kilograms, newtons.
-// Everything below is either a defined unit conversion or a measured physical
-// constant, so none of it is adjustable. The knobs live in `coefficients.js`.
-
-/** Standard gravitational acceleration, m/s². */
-export const G = 9.80665;
-
-/** Metres per international inch, exactly. */
-export const M_PER_INCH = 0.0254;
-
-/** Metres per international mile, exactly. */
-export const MILE_M = 1609.344;
-
-/** A quarter mile, metres — the distance the strip measures. */
-export const QUARTER_MILE_M = MILE_M / 4;
-
-/** An eighth mile, metres — the interval most strips also time. */
-export const EIGHTH_MILE_M = MILE_M / 8;
-
-/** Sixty feet, metres — the launch metric drag racers actually judge a run by. */
-export const SIXTY_FEET_M = 60 * 12 * M_PER_INCH;
-
-/** Miles per hour per metre per second. */
-export const MPH_PER_MS = 3600 / MILE_M;
-
-/** 60 mph in m/s, the 0-60 trigger. */
-export const SIXTY_MPH_MS = 60 / MPH_PER_MS;
 
 /**
  * Ambient air density, kg/m³.
@@ -113,3 +93,10 @@ export const SIXTY_MPH_MS = 60 / MPH_PER_MS;
  * move together.
  */
 export const RHO_AIR = (BARO_KPA * 1000) / (R_AIR * AMBIENT_K);
+
+/**
+ * How far, percent, the delivered mixture may miss the AFR table at full load: where a
+ * professional holds it, and the line the career's strictest customers grade at.
+ */
+export const MIXTURE_TOLERANCE_PCT = 2;
+
