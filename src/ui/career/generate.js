@@ -17,7 +17,7 @@
  * real fix passes it.
  */
 
-import { INJECTOR_OPTS, OCTANE_OPTS, presetById } from '../../sim/index.js';
+import { INJECTOR_OPTS, MIXTURE_TOLERANCE_PCT, OCTANE_OPTS, presetById } from '../../sim/index.js';
 
 import { IDLES, SAFE, withMods } from './criteria.js';
 
@@ -142,8 +142,10 @@ const FAULTS = {
   headers: {
     build: (_p) => withMods({ headers: true, exhaust: true }),
     params: () => ({}),
-    checks: (level) => [
-      { type: 'mixture', kind: 'complaint', pct: mixPct(level), label: 'On target at full throttle, all the way to redline' },
+    checks: (_level) => [
+      // Headers and a cat-back change how the engine breathes by a few percent, so the job is
+      // finishing the tune: within 2%, where a professional holds full-throttle mixture.
+      { type: 'mixture', kind: 'complaint', pct: MIXTURE_TOLERANCE_PCT, label: 'On target at full throttle, all the way to redline' },
     ],
     symptom: (r) => r.pick([
       'Headers and a cat-back went on. My gauge says it goes lean under load.',
@@ -158,7 +160,7 @@ const TEMPLATES = /** @type {Template[]} */ ([
     make: ({ r, level }) => ({
       tier: 1, pay: payAt(300, level, r), rep: 4,
       says: FAULTS.intake.symptom(r), wants: 'Make it run right with the intake. I’m keeping it.',
-      work: ['Intake already fitted', 'Road test, diagnose and correct'],
+      work: ['Intake already fitted', 'Pull it, diagnose and correct'],
       carBuild: FAULTS.intake.build({}), params: {},
       checks: [...FAULTS.intake.checks(level), ...SAFE, idleAt(level)],
       hint: 'It’s still not right at full throttle, and the gauge you left says it’s off.',
@@ -183,7 +185,10 @@ const TEMPLATES = /** @type {Template[]} */ ([
   {
     id: 'idle', minLevel: 0, cars: ['v6', 'hr', 'de'], needs: { training: ['idle'] },
     make: ({ r, level }) => {
-      const damp = Number(r.range(0.003, 0.009).toFixed(4));
+      // Another shop's "fix": the idle controller's integral gains turned up and its damping
+      // turned down. Raised gains alone still settle; with the damping cut the idle hunts.
+      const damp = Number(r.range(0.003, 0.006).toFixed(4));
+      const gain = Number(r.range(4, 5).toFixed(2));
       return {
         tier: 1, pay: payAt(320, level, r), rep: 4,
         says: r.pick([
@@ -192,7 +197,7 @@ const TEMPLATES = /** @type {Template[]} */ ([
         ]),
         wants: 'A normal, steady idle.',
         work: ['Diagnose the idle', 'Correct the calibration'],
-        carTune: { idleDamp: damp }, params: { damp },
+        carTune: { idleDamp: damp, idleGainMult: gain }, params: { damp, gain },
         checks: [
           { type: 'idle', kind: 'complaint', swing: 60, offset: 60, label: 'Idles steadily, on its target, without stalling' },
           ...SAFE,
@@ -203,11 +208,14 @@ const TEMPLATES = /** @type {Template[]} */ ([
     },
   },
   {
-    id: 'headers', minLevel: 0, cars: ['v6', 'hr', 'de'], needs: {},
+    // Not the game's own V6: on it headers and a cat-back move full-throttle mixture by
+    // under 2% (about 1.7%), inside the tolerance this job holds, so its owner would have
+    // no lean to complain of. The Nissans' factory exhaust leaves them 2.6-5.3% lean.
+    id: 'headers', minLevel: 0, cars: ['hr', 'de'], needs: {},
     make: ({ r, level }) => ({
       tier: 1, pay: payAt(420, level, r), rep: 5,
       says: FAULTS.headers.symptom(r), wants: 'Fix the lean condition, all the way to the limiter.',
-      work: ['Headers and exhaust already fitted', 'Road test, log and correct'],
+      work: ['Headers and exhaust already fitted', 'Pull it, read the log and correct'],
       carBuild: FAULTS.headers.build({}), params: {},
       checks: [...FAULTS.headers.checks(level), ...SAFE, idleAt(level)],
       hint: 'Better through the middle, but right at the top it still goes lean on my gauge.',
@@ -281,16 +289,17 @@ const TEMPLATES = /** @type {Template[]} */ ([
   {
     id: 'turbo', minLevel: 1, cars: ['v6'], needs: { training: ['spark'] },
     make: ({ r, level }) => {
-      // From 7 psi: below that a naturally aspirated table survives the boost, and there
-      // is no fault to find.
-      const psi = r.int(7, 8 + Math.min(2, level));
+      // From 8 psi, on 91: below that a naturally aspirated table survives the boost through an
+      // intercooler (knock model anchored to real calibrations: 7 psi keeps 0.6 degrees in hand),
+      // and there is no fault to find.
+      const psi = r.int(8, 9 + Math.min(2, level));
       const curve = [0, 0, Math.round(psi * 0.4), Math.round(psi * 0.75), psi, psi, psi, Math.max(0, psi - 1)];
       return {
         tier: 2, pay: payAt(1400, level, r), rep: 12,
         says: `Bolted on a turbo kit: ${psi} psi, intercooler, 550s. The kit said the ECU would “adapt”. It pulls hard, then it rattles and goes flat.`,
         wants: 'I want to use the boost, but I don’t want to blow it up.',
-        work: ['Turbo kit fitted, injectors scaled', 'Road test and tune for boost'],
-        carBuild: (b) => ({ turboOn: true, boostCurve: curve, injIdx: 2, ecuInjectorCc: 550, octaneIdx: 1, mods: { ...b.mods, intercooler: true } }),
+        work: ['Turbo kit fitted, injectors scaled', 'Tune for boost on the dyno'],
+        carBuild: (b) => ({ turboOn: true, boostCurve: curve, injIdx: 2, ecuInjectorCc: 550, octaneIdx: 0, mods: { ...b.mods, intercooler: true } }),
         params: { psi },
         checks: [
           { type: 'events', kind: 'complaint', types: ['knock', 'knockprot'], label: 'No rattle under boost' },
@@ -329,9 +338,10 @@ const TEMPLATES = /** @type {Template[]} */ ([
     id: 'build-na', minLevel: 2, cars: ['v6', 'hr', 'de'], needs: { training: ['builder'], equipment: ['dyno'] },
     make: ({ r, level, car }) => {
       const octaneIdx = r.pick([0, 1]);
-      // Up to +14%: every car here reaches +15-21% naturally aspirated with bolt-ons, a
-      // 240° cam and a retune, so the hardest ask still leaves room for a sensible build.
-      const share = r.range(1.06, 1.09 + level * 0.0125);
+      // +2% to +4%: bolt-ons, a street cam a step up from stock and a retune from the log make
+      // +4.5% on the VQ35DE, +5.9% on the VQ35HR and +6.4% on the V6 in the air model
+      // (tests/careerFixes.js 'build-na'), so the hardest ask leaves room on every car.
+      const share = r.range(1.02, 1.03 + level * 0.0025);
       const redline = r.pick([null, null, 7200]);
       return {
         tier: 3, pay: payAt(2200, level, r), rep: 14, build: true,
@@ -382,7 +392,7 @@ const TEMPLATES = /** @type {Template[]} */ ([
 export const TEMPLATE_IDS = TEMPLATES.map((t) => t.id);
 
 /** The template ids a shop at `level` can be offered. @param {number} level */
-export const templatesAt = (level) => TEMPLATES.filter((t) => t.minLevel <= level);
+const templatesAt = (level) => TEMPLATES.filter((t) => t.minLevel <= level);
 
 /** @param {string} id */
 export const templateById = (id) => TEMPLATES.find((t) => t.id === id);
@@ -426,10 +436,18 @@ export function generatedJob(id) {
   };
 }
 
-/** Calibration faults, as tune patches. @param {{idleDamp?: number, retard?: {deg: number, rows: number}}} f */
+/** Calibration faults, as tune patches. @param {{idleDamp?: number, idleGainMult?: number, retard?: {deg: number, rows: number}}} f */
 function tuneFor(f) {
   return (t) => ({
-    ...(f.idleDamp != null ? { ecu: { ...t.ecu, idle: { ...t.ecu.idle, damp: f.idleDamp } } } : {}),
+    ...(f.idleDamp != null ? {
+      ecu: {
+        ...t.ecu,
+        idle: {
+          ...t.ecu.idle, damp: f.idleDamp,
+          ...(f.idleGainMult ? { gainUp: t.ecu.idle.gainUp * f.idleGainMult, gainDown: t.ecu.idle.gainDown * f.idleGainMult } : {}),
+        },
+      },
+    } : {}),
     ...(f.retard ? { timing: t.timing.map((row, ri) => row.map((v) => (ri <= f.retard.rows ? v - f.retard.deg : v))) } : {}),
   });
 }

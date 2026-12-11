@@ -14,9 +14,22 @@
   font-size: 12.5px;
   color: var(--ok);
   background: var(--ok-bg);
-  border: 1px solid var(--ok-line);
-  border-radius: 10px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--ok-line);
+  border-radius: 12px;
   padding: 12px;
+}
+
+.engineNote {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink2);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--glass-edge);
+  background: var(--glass-soft);
+  border-radius: 12px;
+  padding: 10px 12px;
 }
 
 .events {
@@ -27,9 +40,9 @@
 
 .event {
   padding: 11px 12px;
-  border-radius: 10px;
-  background: var(--panel2);
-  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass-soft);
+  border: 1px solid var(--glass-edge);
 }
 .event[data-tone='danger'] { background: var(--danger-bg); border-color: var(--danger-line); }
 .event[data-tone='warn'] { background: var(--warn-bg); border-color: var(--warn-line); }
@@ -56,8 +69,8 @@
 
 .eventImpact {
   font-size: 11px;
-  font-family: var(--mono);
-  font-weight: 800;
+  font-family: var(--sans); font-variant-numeric: tabular-nums;
+  font-weight: 600;
   color: var(--cyan);
   flex-shrink: 0;
 }
@@ -100,8 +113,8 @@
   background: var(--panel);
   color: var(--acc-ink);
   font-size: var(--fs-xs);
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+
   text-decoration: none;
 }
 .eventLink:hover { border-color: var(--acc); }
@@ -132,3 +145,12 @@
   color: var(--ink2);
   margin-bottom: 8px;
 }
+
+/* What a cause also produced: a quieter list under its fix, each one opened for its own
+   detail. Indented with the fix line it hangs off. */
+.effects { margin-top: 10px; padding: 8px 0 0 22px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.effectsHead { font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+.effect { font-size: 11.5px; color: var(--ink2); }
+.effect summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 3px 0; list-style-position: outside; }
+.effect summary:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.effect .eventCause, .effect .eventFix, .effect .eventLinks { padding-left: 14px; }

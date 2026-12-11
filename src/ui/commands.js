@@ -26,12 +26,12 @@ import { ROUTES, TAB_NAMES } from './routing.js';
  * nav's, so the palette prints exactly what the nav does.
  */
 export const TAB_KEYWORDS = {
-  dash: ['dashboard'],
-  build: ['garage', 'hardware'],
+  build: ['garage', 'hardware', 'engine model'],
   tune: ['calibration', 'tables'],
-  live: ['engine', 'sound', 'rev'],
+  live: ['engine', 'sound', 'rev', 'stand'],
   dyno: ['pull', 'power'],
-  drag: ['strip', 'quarter'],
+  learn: ['guide', 'articles', 'how to tune'],
+  physics: ['model', 'equations', 'how it works'],
 };
 
 /**
@@ -39,20 +39,29 @@ export const TAB_KEYWORDS = {
  * headings. A tab with one section (LIVE) has no entry: its tab command is the page.
  */
 export const SECTION_LABELS = {
-  'dash/stats': { label: 'Sandbox Stats & Last Pull', keywords: ['stats', 'best'] },
-  'dash/health': { label: 'Engine Health', keywords: ['wear', 'repair'] },
-  'dash/learn': { label: 'Learn How It Works', keywords: ['guide', 'articles'] },
-  'dash/realcar': { label: 'Taking It To A Real Car', keywords: ['software', 'real'] },
-  'build/engine': { label: 'Engine Architecture', keywords: ['preset', 'cam', 'bore', 'stroke'] },
-  'build/induction': { label: 'Induction', keywords: ['turbo', 'boost', 'intake'] },
-  'build/fuel': { label: 'Fuel System', keywords: ['octane', 'pump'] },
-  'build/exhaust': { label: 'Exhaust', keywords: ['pipe', 'header'] },
+  'learn/start': { label: 'Start here', keywords: ['basics', 'loop', 'horsepower', 'torque'] },
+  'learn/air': { label: 'Air and VE', keywords: ['ve', 'maf', 'speed density', 'sensors'] },
+  'learn/fuel': { label: 'Fuel', keywords: ['lambda', 'afr', 'injectors', 'trims'] },
+  'learn/spark': { label: 'Spark and knock', keywords: ['timing', 'mbt', 'knock', 'octane'] },
+  'learn/pull': { label: 'Reading a pull', keywords: ['logs', 'dyno sheet', 'troubleshooting'] },
+  'learn/job': { label: 'A whole job', keywords: ['worked example', 'session', 'habits'] },
+  'learn/boost': { label: 'Boost and adders', keywords: ['turbo', 'supercharger', 'nitrous'] },
+  'learn/ecu': { label: 'The rest of the ECU', keywords: ['engine computer', 'controllers', 'limiters'] },
+  'learn/engine': { label: 'Engine science', keywords: ['heat', 'otto cycle', 'sound'] },
+  'learn/model': { label: 'The model and sources', keywords: ['references', 'reading', 'simulator'] },
+  'build/engine': { label: 'Engine', keywords: ['preset', 'factory engine', 'custom'] },
+  'build/block': { label: 'Short block', keywords: ['bore', 'stroke', 'compression', 'pistons', 'rods'] },
+  'build/head': { label: 'Heads and cam', keywords: ['cam', 'springs', 'valves', 'vvt', 'ports', 'runner'] },
+  'build/ignition': { label: 'Ignition', keywords: ['spark plugs', 'coils', 'plug gap', 'ignition'] },
+  'build/induction': { label: 'Induction', keywords: ['turbo', 'boost', 'supercharger', 'nitrous', 'intercooler'] },
+  'build/fuel': { label: 'Fuel system', keywords: ['octane', 'pump', 'injectors'] },
+  'build/boltons': { label: 'Bolt-ons', keywords: ['intake', 'exhaust', 'pipe', 'header', 'cat-back', 'catalytic converter'] },
   'tune/airflow': { label: 'Airflow', keywords: ['ve', 'volumetric'] },
   'tune/spark': { label: 'Spark', keywords: ['timing', 'ignition', 'knock'] },
   'tune/fuel': { label: 'Fuel', keywords: ['afr', 'lambda', 'mixture'] },
   'tune/injectors': { label: 'Injectors', keywords: ['duty', 'scaling'] },
   'tune/sensors': { label: 'Sensors', keywords: ['maf'] },
-  'tune/boost': { label: 'Boost Control', keywords: ['wastegate', 'turbo', 'overboost'] },
+  'tune/boost': { label: 'Boost Control', keywords: ['boost target', 'wastegate', 'turbo', 'overboost'] },
   'tune/vvt': { label: 'Variable Cam Timing', keywords: ['vvt', 'vanos', 'cam', 'phaser'] },
   'tune/idle': { label: 'Idle Control', keywords: ['stall', 'hunt', 'rpm'] },
   'tune/protect': { label: 'Engine Protection', keywords: ['rev limiter', 'limp', 'safety'] },
@@ -63,9 +72,13 @@ export const SECTION_LABELS = {
   'dyno/log': { label: 'Pull Log', keywords: ['events'] },
   'dyno/score': { label: 'Score', keywords: ['grade'] },
   'dyno/history': { label: 'History', keywords: ['runs', 'previous'] },
-  'drag/body': { label: 'Car Body', keywords: ['weight', 'aero'] },
-  'drag/gearing': { label: 'Gearbox', keywords: ['gears', 'ratio'] },
-  'drag/tyres': { label: 'Tyres & Drive', keywords: ['tires', 'traction'] },
+  'physics/model': { label: 'Engine overview', keywords: ['torque', 've', 'build'] },
+  'physics/intake': { label: 'Intake manifold', keywords: ['plenum', 'runner', 'ram', 'wave', 'throttle'] },
+  'physics/header': { label: 'Exhaust header', keywords: ['primaries', 'collector', 'scavenging', 'blowdown'] },
+  'physics/exhaust': { label: 'Exhaust system', keywords: ['back-pressure', 'catalytic converter', 'muffler', 'pipe'] },
+  'physics/cylinder': { label: 'One cylinder', keywords: ['piston', 'four strokes', 'p-v', 'indicator diagram'] },
+  'physics/calc': { label: 'Calculations', keywords: ['equations', 'model', 'sums'] },
+  'physics/wear': { label: 'Engine wear', keywords: ['damage', 'bearings', 'rings', 'condition'] },
 };
 
 /** DYNO sections that render nothing until there is a pull to show. */
@@ -75,7 +88,7 @@ const RESULT_SECTIONS = new Set(['dyno/result', 'dyno/log', 'dyno/data', 'dyno/s
  * What decides which sections have anything to show.
  * @typedef {object} SectionFlags
  * @property {boolean} [career] CAREER is being played: its SHOP stands in for HOME, and it has
- *   no drag strip (see `CAREER_NAV_ITEMS` in AppShell.jsx)
+ *   the same screens as SANDBOX otherwise (see `CAREER_NAV_ITEMS` in AppShell.jsx)
  * @property {boolean} hasResult a pull is showing
  * @property {boolean} hasHistory at least one pull is banked
  * @property {boolean} hasNitrous a nitrous kit is fitted
@@ -111,13 +124,14 @@ export function sectionAvailable(key, { hasResult, hasHistory, hasNitrous, runni
 export function pageCommands(flags, go) {
   /** @type {Command[]} */
   const out = [];
-  // CAREER's nav: the shop is home and there is no drag strip, so the palette offers
+  // CAREER's nav: the shop is home, so the palette offers
   // what that nav does. `go('shop', null)` opens the shop as a nav tap does.
   if (flags.career) {
     out.push({ id: 'page:shop', label: 'SHOP', kind: 'page', keywords: ['career', 'customers', 'garage', 'jobs'], run: () => go('shop', null) });
   }
   for (const [tab, sections] of Object.entries(ROUTES)) {
-    if (flags.career && (tab === 'dash' || tab === 'drag')) continue;
+    // LEARN and PHYSICS are SANDBOX's laptop apps; CAREER's nav does not have them.
+    if (flags.career && (tab === 'learn' || tab === 'physics')) continue;
     const name = TAB_NAMES[tab];
     out.push({ id: `page:${tab}`, label: name, kind: 'page', keywords: TAB_KEYWORDS[tab], run: () => go(tab, null) });
     if (sections.length < 2) continue;
