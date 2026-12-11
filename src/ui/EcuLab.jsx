@@ -21,19 +21,18 @@ import {
 
 import {
   COMPRESSOR_OPTS, compressorWithCount,
-  EXHAUST_DIA_OPTS, GEARBOX_OPTS,
+  EXHAUST_DIA_OPTS,
   INJECTOR_OPTS,
   TURBINE_OPTS, acousticDrive, blowerCurve, blowerOf, blowerSpeedRpm, calibrationAdvice, clamp,
   computeEngineerScore, computePullScore, computeTuningScore,
-  applyPreset, cellsNotRunBy, stockCalibrationFor, deriveEngine, dutyPreviewRpm, exhaustGeometry, idealExhaustDiameter, injectorDutyPreview,
-  isLocatable, layoutById, presetById,
-  simulateDragRun, simulateSweep, torqueCurveFromSweep, turbineWithCount,
+  applyPreset, cellsNotRunBy, stockCalibrationFor, deriveEngine, dutyPreviewRpm, evoAtdcDeg, exhaustGeometry, idealExhaustDiameter, injectorDutyPreview, isLocatable, layoutById, presetById,
+  simulateSweep, turbineWithCount, injectorLabel, stockInjectorIdx, failedPart, FAILURE_MODES,
   veRecommendations, defaultEcuCalibration, dynoConditions, ecuHardwareOf, tankFuel,
-  veTruthByPhaseFor, read1, applyVeCorrections, intakeCamAt, portStagingOf, scheduledVeAt, veCorrections, veSamplesFromLive, veSamplesFromPull,
+  veTruthByPhaseFor, applyVeCorrections, intakeCamAt, portStagingOf, scheduledVeAt, veCorrections, veSamplesFromLive, veSamplesFromPull,
 } from '../sim/index.js';
 import {
-  beepEngineAudio, converterEngineAudio, createEngineAudio, setEngineAudioActive,
-  shiftEngineAudio, silenceEngineAudio, updateEngineAudio, wakeEngineAudio,
+  beepEngineAudio, createEngineAudio, setEngineAudioActive,
+  silenceEngineAudio, updateEngineAudio, wakeEngineAudio,
 } from './audio/engineAudio.js';
 import { T, utilisationColor } from './theme.js';
 import { BUILD_VERSION } from '../version.js';
@@ -59,6 +58,7 @@ import { redoLabel, undoLabel } from './state/history.js';
 import { diffMeasuredInputs, pullSignature, measuredInputs } from './state/pullSignature.js';
 import { ghostLabel, ghostRun, makeRunRecord } from './state/runLog.js';
 import { Button } from './primitives/Button.jsx';
+import { Note } from './primitives/Note.jsx';
 import { Eyebrow } from './primitives/Eyebrow.jsx';
 import { Panel } from './primitives/Panel.jsx';
 import { StatTile } from './primitives/StatTile.jsx';
@@ -73,7 +73,6 @@ import { EngineScreen } from './screens/build/EngineScreen.jsx';
 import { ExhaustScreen } from './screens/build/ExhaustScreen.jsx';
 import { FuelSystemScreen } from './screens/build/FuelSystemScreen.jsx';
 import { InductionScreen } from './screens/build/InductionScreen.jsx';
-import { DragScreen, dragSignature } from './screens/drag/DragScreen.jsx';
 import { HealthScreen } from './screens/dash/HealthScreen.jsx';
 import { LearnScreen } from './screens/dash/LearnScreen.jsx';
 import { RealCarScreen } from './screens/dash/RealCarScreen.jsx';
@@ -95,7 +94,7 @@ import { ResultScreen } from './screens/dyno/ResultScreen.jsx';
 import { ScoreScreen } from './screens/dyno/ScoreScreen.jsx';
 
 /** The tabs that need an engine; HOME (stats, health, Learn) does not. */
-const ENGINE_TABS = ['build', 'tune', 'live', 'dyno', 'drag'];
+const ENGINE_TABS = ['build', 'tune', 'live', 'dyno'];
 
 /** The engine a practice mission is built around, put on the bench when the player has none yet. */
 const MISSION_ENGINE = 'vq35de-revup';
@@ -153,62 +152,6 @@ function Tach({ rpm, cylinders, running, fullScaleRpm }) {
   );
 }
 
-/**
- * How long the christmas tree takes to go green, ms.
- *
- * A real sportsman tree is staged, then three ambers half a second apart, then green.
- * The car does not move until it does — the tree is the one thing on DRAG with no
- * physics behind it, and it is honest about that.
- */
-const TREE_GREEN_MS = 1900;
-
-/** Playback frame interval, ms — 25 fps, matching the strip's own CSS transition. */
-const DRAG_FRAME_MS = 40;
-
-/** How long the finished run stays on screen before the strip resets, seconds. */
-const DRAG_HOLD_S = 1.2;
-
-/**
- * Ceiling on how long playback may take in WALL-CLOCK seconds.
- *
- * Almost every pass is under this and plays back in real time. A slow one does not:
- * `simulateDragRun` gives up at DRAG_TIMEOUT_S, so a 48 whp engine in a tall-geared
- * truck solves to a 40-second run that never reaches the stripe — and watching all
- * forty of them, with the RUN button disabled throughout, is not a thing to do to
- * somebody. Runs longer than this are played back fast-forwarded rather than
- * truncated, so the replay still shows the whole solved pass and the readouts still
- * carry the real speed, gear and RPM at each point in it.
- */
-const DRAG_PLAYBACK_MAX_S = 15;
-
-/**
- * How many run-seconds one wall-clock second of playback covers.
- *
- * Exported so the ceiling above is testable without watching fifteen real seconds of
- * a truck crawling: this is the whole of that rule.
- *
- * @param {number} etSeconds the solved run's elapsed time
- * @returns {number} 1 for a normal pass, more for one that has to be fast-forwarded
- */
-export function dragPlaybackRate(etSeconds) {
-  return Math.max(1, etSeconds / DRAG_PLAYBACK_MAX_S);
-}
-
-/**
- * The measured sweep point closest in engine speed to `rpm`.
- *
- * @template {{rpm: number}} P
- * @param {P[]} points a sweep, in ascending RPM
- * @param {number} rpm engine speed wanted
- * @returns {P} the nearest point
- */
-function nearestPoint(points, rpm) {
-  let best = points[0];
-  for (const p of points) {
-    if (Math.abs(p.rpm - rpm) < Math.abs(best.rpm - rpm)) best = p;
-  }
-  return best;
-}
 
 // ============================================================
 /**
@@ -283,7 +226,7 @@ export function EcuLabApp() {
   const {
     loadKpa, soundOn, volume, dynoPhase, dynoRpm, throttleInput, health,
     result, runs, pinnedRunId, pullScores, running, revealCount, bestScore, totalScore, pullCount,
-    live, car, dragResult, dragRunning, dragT, treePhase,
+    live,
     mode, env, liveAux, faults,
   } = session;
   // CAREER: the shop's save, and whether the bench holds a customer's car. The screens
@@ -293,6 +236,8 @@ export function EcuLabApp() {
   const inCareer = mode === 'career' && career != null;
   // SANDBOX opens with no engine: the engine screens ask for one (EngineStart) until it is chosen.
   const engineMissing = !inCareer && build.engineReady === false;
+  // A failed engine (src/sim/damage.js): it neither pulls nor starts until it is rebuilt.
+  const blown = failedPart(health);
   // An engine-building job opens BUILD: the customer pays for parts. Every other job's
   // car is the customer's as it came in, and BUILD is for looking.
   const jobOnBay = inCareer && career.working ? jobById(career.working) : null;
@@ -312,21 +257,11 @@ export function EcuLabApp() {
   const tuneView = tab === 'tune' ? route.section : null;
   const dynoView = tab === 'dyno' ? route.section : null;
   const dashSection = tab === 'dash' ? route.section : null;
-  const dragSection = tab === 'drag' ? route.section : null;
   const revealTimer = useRef(null);
-  // The drag run's playback clock, and the christmas tree's four timers. Refs for the
-  // same reason `revealTimer` is one: both are cleared from a handler and from an
-  // unmount cleanup, neither is ever read during render.
-  const dragTimer = useRef(null);
-  const treeTimers = useRef(/** @type {ReturnType<typeof setTimeout>[]} */ ([]));
   const liveTimer = useRef(null);
   const liveCfgRef = useRef(null);
   const throttleRef = useRef(0);
   const audioRef = useRef(null);
-  // The drag pass's last gear, so a shift is heard once when it happens; and whether the
-  // converter whine was last left on, so it is switched off once rather than every frame.
-  const dragGearRef = useRef(0);
-  const converterOnRef = useRef(false);
   const setSession = (field, value) => dispatch({ type: ACTIONS.SET_SESSION_FIELD, field, value });
   // Guards the persistence effect below: nothing may be written until the saved career
   // has actually been read back, or a cold start overwrites it with zeroes.
@@ -444,14 +379,21 @@ export function EcuLabApp() {
   // (or the reverse) is a table read off the wrong breakpoints.
   const advisorTables = useMemo(() => ({ ve, timing, afr, layout }), [ve, timing, afr, layout]);
   const deferredTables = useDeferredValue(advisorTables);
+  // Judged on the engine as worn, to the whole percent: health moves every LIVE step,
+  // and a pull a step is not worth re-solving for a hundredth of a percent of wear.
+  const hp = Math.round(health.piston), hb = Math.round(health.bearing), hv = Math.round(health.valve);
+  const advisorHealth = useMemo(() => ({ piston: hp, bearing: hb, valve: hv }), [hp, hb, hv]);
+  // The injector the engine left the factory with: the one its label marks "(stock)".
+  const stockInj = stockInjectorIdx(build);
   const advisorPull = useMemo(() => simulateSweep({
     loadKpa: 100, ve: deferredTables.ve, veTruth, timing: deferredTables.timing, afr: deferredTables.afr,
     turboOn, boostCurve, octaneBonus, octaneLabel: fuel.label, fuel, injectorCc, ecuInjectorCc,
-    injectorLabel: INJECTOR_OPTS[injIdx].label, mods, mafScalar, derived: engineDerived,
-    turbine, compressor, ecu: ecuBundle, layout: deferredTables.layout,
+    injectorLabel: injectorLabel(injIdx, stockInj), mods, mafScalar, derived: engineDerived,
+    turbine, compressor, ecu: ecuBundle, layout: deferredTables.layout, exhaustDia: EXHAUST_DIA_OPTS[exhaustDiaIdx].dia,
     ...(blower ? { blower, blowerRatio } : {}), ...(nitrous ? { nitrous } : {}),
+    health: advisorHealth,
   }), [deferredTables, veTruth, turboOn, boostCurve, octaneBonus, fuel, injectorCc, ecuInjectorCc,
-       injIdx, mods, mafScalar, engineDerived, turbine, compressor, ecuBundle, blower, blowerRatio, nitrous]);
+       injIdx, stockInj, mods, mafScalar, engineDerived, turbine, compressor, ecuBundle, exhaustDiaIdx, blower, blowerRatio, nitrous, advisorHealth]);
   // Judged on the tables' own breakpoints, at the cam phase the VVT calibration holds.
   const camAt = useMemo(() => intakeCamAt(engineConfig, vvtCal), [engineConfig, vvtCal]);
   // A port kit's staging, from the calibration the advisor's pull runs, so the advisor
@@ -465,10 +407,10 @@ export function EcuLabApp() {
   const calAdvice = useMemo(() => calibrationAdvice({
     ve: deferredTables.ve, veTruth, timing: deferredTables.timing, afr: deferredTables.afr, layout: deferredTables.layout,
     derived: engineDerived, octaneBonus, fuel, mods, turboOn, boostCurve,
-    compressor, turbine, camAt,
-    injectorCc, ecuInjectorCc, mafScalar, mafErrorBase, pull: advisorPull, portKit: portStaging,
+    compressor, turbine, camAt, exhaustDia: EXHAUST_DIA_OPTS[exhaustDiaIdx].dia,
+    injectorCc, ecuInjectorCc, mafScalar, mafErrorBase, pull: advisorPull, health: advisorHealth, portKit: portStaging,
   }), [deferredTables, veTruth, engineDerived, octaneBonus, fuel, mods, turboOn, boostCurve,
-       compressor, turbine, camAt, injectorCc, ecuInjectorCc, mafScalar, mafErrorBase, advisorPull, portStaging]);
+       compressor, turbine, camAt, exhaustDiaIdx, injectorCc, ecuInjectorCc, mafScalar, mafErrorBase, advisorPull, advisorHealth, portStaging]);
 
   const veAdvice = useMemo(
     () => veRecommendations(ve, engineConfig, mods, veTruth, (layout ?? layoutById(null)).ve),
@@ -481,10 +423,10 @@ export function EcuLabApp() {
   const dutyRpm = dutyPreviewRpm(engineDerived);
   const dutyPreview = useMemo(() => injectorDutyPreview({
     rpm: dutyRpm, loadKpa: 100, ve, veTruth, timing, afr, layout, turboOn, boostCurve, fuel, injectorCc, ecuInjectorCc,
-    mods, mafScalar, derived: engineDerived, turbine, compressor, ecu: ecuBundle,
+    mods, mafScalar, derived: engineDerived, turbine, compressor, ecu: ecuBundle, exhaustDia: EXHAUST_DIA_OPTS[exhaustDiaIdx].dia,
     ...(blower ? { blower, blowerRatio } : {}), ...(nitrous ? { nitrous } : {}),
   }), [dutyRpm, ve, veTruth, timing, afr, layout, turboOn, boostCurve, fuel, injectorCc, ecuInjectorCc, mods, mafScalar,
-       engineDerived, turbine, compressor, ecuBundle, blower, blowerRatio, nitrous]);
+       engineDerived, turbine, compressor, ecuBundle, exhaustDiaIdx, blower, blowerRatio, nitrous]);
   // `dutyPreview` is computed here, not in InjectorsScreen, because the score breakdown
   // and dyno payload below read it too.
 
@@ -528,7 +470,6 @@ export function EcuLabApp() {
   }, [navigate]);
   const toggleDashSection = makeToggleSection('dash');
   const toggleBuildSection = makeToggleSection('build');
-  const toggleDragSection = makeToggleSection('drag');
   const goTutorial = () => navigate({ view: 'tutorial', tab: null, section: null });
   const goCourse = () => navigate({ view: 'course', tab: null, section: null });
   const goMenu = () => navigate({ view: 'start', tab: null, section: null });
@@ -584,9 +525,10 @@ export function EcuLabApp() {
     // hardware). Either half swapped for the other yields a perfectly plausible table
     // that is wrong.
     //
-    // The spark and fuel tables are generated for this engine, fuel and boost
-    // (`stockCalibrationFor`), as a factory's are: the Nissan V6 tables this used to write
-    // knock on every other engine in the catalogue.
+    // The spark and fuel tables are generated for this engine and fuel on the induction it
+    // left the factory with (`stockCalibrationFor`), as a factory's are: the Nissan V6 tables
+    // this used to write knock on every other engine in the catalogue. Boost added since has
+    // no stock calibration: its cells stay past the table for the player to tune.
     // All three on breakpoints sized to this engine as it stands (its redline, its boost),
     // with the cam-phaser schedule they were written for.
     const stock = stockCalibrationFor(build);
@@ -646,21 +588,20 @@ export function EcuLabApp() {
   );
 
   /**
-   * Everything a dyno pull is solved from, in one place, so the drag strip's per-gear
-   * pulls are the same pull at a different gear and nothing else.
+   * Everything a dyno pull is solved from, in one place.
    * @param {number} load
    * @param {object} ecu
    */
   const sweepArgs = (load, ecu) => ({
     loadKpa: load, ve, veTruth, timing, afr, turboOn, boostCurve, octaneBonus, octaneLabel: fuel.label,
-    fuel, injectorCc, ecuInjectorCc, injectorLabel: INJECTOR_OPTS[injIdx].label, mods, mafScalar, derived: engineDerived,
-    turbine, compressor, ecu, layout,
+    fuel, injectorCc, ecuInjectorCc, injectorLabel: injectorLabel(injIdx, stockInjectorIdx(build)), mods, mafScalar, derived: engineDerived,
+    turbine, compressor, ecu, layout, exhaustDia: EXHAUST_DIA_OPTS[exhaustDiaIdx].dia,
     ...(blower ? { blower, blowerRatio } : {}), ...(nitrous ? { nitrous } : {}),
   });
 
   const doRun = () => {
     // No engine chosen: there is nothing to pull, and the placeholder figures behind the gate are nobody's.
-    if (engineMissing) return;
+    if (engineMissing || blown) return;
     const a = ensureAudio();
     if (a && a.ctx.state === 'suspended') a.ctx.resume();
     // The reveal animation's own state: `running` gates the RUN button's label and the
@@ -669,7 +610,9 @@ export function EcuLabApp() {
     // owns), so they stay plain field writes.
     dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'running', value: true });
     dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'revealCount', value: 0 });
-    const r = simulateSweep(sweepArgs(loadKpa, ecuBundle));
+    // On the engine as it is: worn parts act on the pull, and one that runs out of life
+    // fails it part way (result.failure).
+    const r = simulateSweep({ ...sweepArgs(loadKpa, ecuBundle), health });
     // Cells TUNE says are past the knock limit that THIS pull did not run: its log cannot
     // show them, so they cost the score here instead of leaving it at "Dialed In". Judged
     // against this pull, at whatever load it ran, not TUNE's own full-throttle one: a cell
@@ -752,123 +695,12 @@ export function EcuLabApp() {
   };
   useEffect(() => () => { if (revealTimer.current) clearInterval(revealTimer.current); }, []);
 
-  // ---- The quarter mile ---------------------------------------------------
-  // The crank-torque lookup the drag run is driven by. Derived from the LAST PULL and
-  // nothing else, which is the whole prerequisite: until the engine has been measured
-  // there is no torque curve to drive with, and DRAG says so rather than inventing one.
-  const torqueCurveNm = useMemo(() => (result ? torqueCurveFromSweep(result) : null), [result]);
-
-  /**
-   * A short tone, used for the tree's ambers and its green.
-   *
-   * Built and discarded per beep rather than added to the engine synth's graph: this
-   * is a timing light, not part of the engine's note, and it must sound while the car
-   * is still stationary and silent.
-   *
-   * @param {number} freq Hz
-   * @param {number} dur seconds
-   * @param {number} vol peak gain
-   */
-  const beep = (freq, dur, vol) => {
-    const au = audioRef.current;
-    if (!au || !soundOn) return;
-    // The tree lights before the car moves, while the engine audio may be asleep.
-    wakeEngineAudio(au, dur);
-    const t0 = au.ctx.currentTime;
-    const o = au.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
-    const g = au.ctx.createGain(); g.gain.value = 0;
-    o.connect(g); g.connect(au.ctx.destination);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.start(t0); o.stop(t0 + dur + 0.05);
-  };
-
-  /**
-   * Run the quarter mile: solve it in full, then start the tree and play it back.
-   *
-   * Solving first is the point. The strip animation scrubs a finished run rather than
-   * integrating alongside it, so what the player watches and what the time slip says
-   * cannot come apart. It also means an eight-second pass costs one solve, not eight
-   * seconds of physics running against a repaint.
-   */
-  const runDrag = () => {
-    if (engineMissing || !torqueCurveNm || dragRunning) return;
-    const a = ensureAudio();
-    if (a && a.ctx.state === 'suspended') a.ctx.resume();
-
-    // Boost limited by gear means a different engine in each gear: each gear that is
-    // limited below the curve gets its own full-throttle pull at that gear's boost.
-    const gearLimit = tune.ecu.boost.gearLimit;
-    const peakBoost = turboOn ? Math.max(...boostCurve) : 0;
-    const perGear = turboOn && car.gears.slice(0, car.gearCount).some((_, i) => read1(gearLimit, i + 1) < peakBoost);
-    const cache = new Map();
-    const torqueCurveForGear = perGear ? (g) => {
-      const cap = read1(gearLimit, g);
-      if (cap >= peakBoost) return torqueCurveNm;
-      if (!cache.has(cap)) {
-        cache.set(cap, torqueCurveFromSweep(simulateSweep(sweepArgs(100, { ...ecuBundle, cond: { ...ecuBundle.cond, gear: g } }))));
-      }
-      return cache.get(cap);
-    } : null;
-    const res = simulateDragRun({
-      car,
-      torqueCurveNm,
-      redline: engineDerived.redline,
-      displacementL: engineDerived.displacementL,
-      peakHp: result.peakHp,
-      ecu: { cal: tune.ecu, cyl: engineDerived.cyl },
-      torqueCurveForGear,
-    });
-    dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'dragResult', value: res });
-    // Recorded WITH the run, never re-derived afterwards: this is what lets the time
-    // slip say the car has changed underneath it. Same rule as `pullScores.signature`.
-    dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'dragSetup', value: dragSignature(car, result, tune.ecu) });
-    dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'dragT', value: 0 });
-
-    // A sportsman tree: staged, then three ambers half a second apart, then green.
-    // Clearing first matters — pressing RUN again during the countdown must replace
-    // the sequence, not race a second one against it.
-    treeTimers.current.forEach(clearTimeout);
-    clearInterval(dragTimer.current);
-    dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'treePhase', value: 1 });
-    treeTimers.current = [
-      setTimeout(() => { dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'treePhase', value: 2 }); beep(660, 0.18, 0.08); }, 400),
-      setTimeout(() => { dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'treePhase', value: 3 }); beep(660, 0.18, 0.08); }, 900),
-      setTimeout(() => { dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'treePhase', value: 4 }); beep(660, 0.18, 0.08); }, 1400),
-      setTimeout(() => {
-        dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'treePhase', value: 5 });
-        beep(990, 0.35, 0.10);
-        dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'dragRunning', value: true });
-        const t0 = Date.now();
-        // 1 for anything that fits in the ceiling, which is very nearly everything.
-        const rate = dragPlaybackRate(res.et);
-        dragTimer.current = setInterval(() => {
-          const el = ((Date.now() - t0) / 1000) * rate;
-          dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'dragT', value: el });
-          // Hold on the finish for a moment so the time slip is readable.
-          if (el > res.et + DRAG_HOLD_S * rate) {
-            clearInterval(dragTimer.current);
-            dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'dragRunning', value: false });
-            dispatch({ type: ACTIONS.SET_SESSION_FIELD, field: 'treePhase', value: 0 });
-          }
-        }, DRAG_FRAME_MS);
-      }, TREE_GREEN_MS),
-    ];
-  };
-  // Both the tree and the playback clock outlive a single render, so both have to be
-  // torn down on unmount or a run continues against a component that is gone.
-  useEffect(() => () => {
-    clearInterval(dragTimer.current);
-    treeTimers.current.forEach(clearTimeout);
-  }, []);
-
   // Keep the live-engine config in a ref so the loop always uses current tuning
   // without needing to restart the interval every time a table changes.
   liveCfgRef.current = {
     ve, veTruth, timing, afr, derived: engineDerived, fuel, injectorCc, ecuInjectorCc, mods, mafScalar, mafErrorBase,
     turboOn, boostCurve, octaneBonus, turbine,
-    compressor, exhaustDiaError, layout,
+    compressor, exhaustDiaError, layout, exhaustDia: EXHAUST_DIA_OPTS[exhaustDiaIdx].dia,
     ...(blower ? { blower, blowerRatio } : {}), ...(nitrous ? { nitrous } : {}),
     // The live engine runs its own ECU controllers against the same calibration, with
     // whatever accessories are switched on.
@@ -918,7 +750,7 @@ export function EcuLabApp() {
   // gas temperature — and `audio/engineAudio.js` renders them.
   // These two functions only start and stop the engine.
   const startEngine = () => {
-    if (engineMissing) return;
+    if (engineMissing || blown) return;
     const a = ensureAudio();
     if (a && a.ctx.state === 'suspended') a.ctx.resume();
     dispatch({ type: ACTIONS.LIVE_PATCH, patch: { cranking: true } });
@@ -1005,7 +837,7 @@ export function EcuLabApp() {
       })();
       return () => { cancelled = true; };
     }
-    if (appView === 'app' && mode === 'career' && (tab === 'dash' || tab === 'drag')) {
+    if (appView === 'app' && mode === 'career' && tab === 'dash') {
       navigate({ view: 'shop', tab: null, section: null });
     }
     return undefined;
@@ -1154,25 +986,17 @@ export function EcuLabApp() {
     const onDyno = tab === 'dyno' && running && result;
     // Which screen the running engine is heard on.
     const onLive = tab === 'live' && (live.running || live.cranking);
-    // The drag run drives the same engine: revs sweep within each gear and drop on every
-    // shift, so the whole pass is audible. The trace is the same one the strip is
-    // drawing, so what is heard and what is seen are one run.
-    const onDrag = tab === 'drag' && dragRunning && dragResult && result;
-    const dragPt = onDrag
-      ? (dragResult.trace.find((pt) => pt.t >= dragT) ?? dragResult.trace[dragResult.trace.length - 1])
-      : null;
     // And whether it is heard at all: one of those has to be on screen.
-    const audible = Boolean((onDyno || onLive || onDrag) && soundOn);
+    const audible = Boolean((onDyno || onLive) && soundOn);
 
-    const rpm = onDrag ? (dragPt?.rpm ?? 0) : onDyno ? currentRpm : live.rpm;
+    const rpm = onDyno ? currentRpm : live.rpm;
     const dynoPt = onDyno ? result.points[Math.min(revealCount, result.points.length - 1)] : null;
     // The operating point the note is rendered from. The drag trace carries no cylinder
     // pressure or gas temperature of its own, but its torque curve IS the last pull's, so
     // it borrows that pull's measured point nearest the engine speed it is at — the same
     // engine, measured at the same revs.
     const point = onDyno ? dynoPt
-      : onDrag ? nearestPoint(result.points, rpm)
-        : (live.running ? live.live : null);
+      : (live.running ? live.live : null);
     // Throttle position. A dyno sweep is wide open; the bookends are not, and the overrun
     // is a closed throttle — which is what makes the blow-off fire when the pull ends,
     // exactly where you would hear it on a real dyno. On the strip it is the DRIVER'S
@@ -1180,18 +1004,16 @@ export function EcuLabApp() {
     // from one that hooked.
     const load = onDyno
       ? (dynoPhase === 'sweep' ? 1 : dynoPhase === 'spooldown' ? 0.04 : 0.10)
-      : onDrag ? (dragPt?.throttle ?? 1)
-        : clamp((live.effThrottle ?? 0) / 100, 0, 1);
+      : clamp((live.effThrottle ?? 0) / 100, 0, 1);
     const cut = onLive ? live.fuelCut
-      : onDrag ? Boolean(dragPt?.limiter)
-        : Boolean(onDyno && dynoPhase === 'spooldown');
+      : Boolean(onDyno && dynoPhase === 'spooldown');
 
     const drive = acousticDrive({
       rpm, derived: engineDerived, point, turboOn,
       compressor,
       // The sweep only ever measures wide-open points, so the idle and overrun either
       // side of it — and every point of a drag pass — borrow one and scale it by throttle.
-      throttle: onDyno || onDrag ? load : 1,
+      throttle: onDyno ? load : 1,
       // No injectors, no combustion, so the cylinder reaches the exhaust valve at motored
       // pressure. The renderer does not need to know what a rev limiter is.
       fuelCut: cut,
@@ -1214,6 +1036,7 @@ export function EcuLabApp() {
         configuration: engineConfig.configuration,
         pipeDiaIn: EXHAUST_DIA_OPTS[exhaustDiaIdx].dia, gasTempK: drive.gasTempK,
         headers: Boolean(mods.headers), turboFitted: Boolean(turboOn),
+        evoAtdc: evoAtdcDeg(engineDerived.exhaustCamDuration, engineDerived.camDuration),
       }),
       rpm,
       configuration: engineConfig.configuration,
@@ -1227,7 +1050,7 @@ export function EcuLabApp() {
       // the renderer watches for to vent. The drag model carries no boost trace of its
       // own, so the whistle and the blow-off sit out the pass rather than being given a
       // number nothing measured at that throttle.
-      boostPsi: (onDyno && dynoPhase !== 'sweep') || onDrag ? 0 : (point?.boostPsi ?? 0),
+      boostPsi: (onDyno && dynoPhase !== 'sweep') ? 0 : (point?.boostPsi ?? 0),
       volume,
     };
 
@@ -1235,37 +1058,19 @@ export function EcuLabApp() {
     // so nothing about the exhaust's timing depends on how often React gets around to this.
     updateEngineAudio(a, frame);
 
-    // The drivetrain, which only the strip has. A gearchange is heard as the gear in the
-    // trace steps up; an automatic's converter whines while it slips off the line and
-    // fades as road speed couples it up — both straight from the solved pass.
-    const box = GEARBOX_OPTS[car.boxIdx] ?? GEARBOX_OPTS[0];
-    const automatic = box.box === 'auto';
-    const gear = onDrag ? (dragPt?.gear ?? 0) : 0;
-    if (audible && gear > dragGearRef.current && dragGearRef.current > 0) {
-      shiftEngineAudio(a, { automatic });
-    }
-    dragGearRef.current = gear;
-    const slip = onDrag && automatic && box.couplingSpeedMs > 0
-      ? 1 - clamp((dragPt?.v ?? 0) / box.couplingSpeedMs, 0, 1)
-      : 0;
-    if (slip > 0 || converterOnRef.current) {
-      converterEngineAudio(a, { rpm, slip, audible });
-      converterOnRef.current = slip > 0;
-    }
   }, [live.rpm, live.running, live.cranking, live.effThrottle, live.fuelCut, live.live, soundOn,
       blower, blowerRatio,
       engineDerived, engineConfig.configuration, engineConfig.bore, engineConfig.compression,
       exhaustDiaIdx, compressor,
       mods.intake, mods.exhaust, mods.headers, turboOn, volume, dynoPhase,
-      running, currentRpm, revealCount, result, tab, dragRunning, dragResult, dragT, car.boxIdx]);
+      running, currentRpm, revealCount, result, tab]);
 
   // Whether anything should be making a sound right now. When nothing should, the graph
   // is silenced at once and the audio context suspended a moment later, so a stopped
   // engine costs no DSP at all — see `setEngineAudioActive`.
   const sounding = soundOn && (
     (tab === 'live' && (live.running || live.cranking))
-    || (tab === 'dyno' && running)
-    || (tab === 'drag' && (dragRunning || treePhase > 0)));
+    || (tab === 'dyno' && running));
   useEffect(() => {
     const a = audioRef.current;
     if (a) setEngineAudioActive(a, sounding);
@@ -1516,6 +1321,7 @@ export function EcuLabApp() {
 
         {tab === 'live' && !engineMissing && (!inCareer || career.working) && (
           <div style={{ padding: 16 }}>
+            {blown && <EngineFailed part={blown} onRepair={repairEngine} />}
             <LiveScreen
               tachFullScaleRpm={tachFullScaleRpm}
               onStart={startEngine} onStop={stopEngine}
@@ -1727,8 +1533,9 @@ export function EcuLabApp() {
                 The label names the PHASE, because the pull is now a sequence rather
                 than a single sweep and the button is the only thing on screen that
                 says which part of it you are listening to. */}
+            {blown && <EngineFailed part={blown} onRepair={repairEngine} />}
             <div style={{ marginBottom: 16 }}>
-              <Button size="lg" onClick={doRun} disabled={running}>
+              <Button size="lg" onClick={doRun} disabled={running || !!blown}>
                 <Play size={16} aria-hidden="true" />
                 {!running ? (roadTest ? 'RUN A ROAD TEST' : 'RUN DYNO PULL')
                   : dynoPhase === 'settle' ? 'IDLING…'
@@ -1847,19 +1654,6 @@ export function EcuLabApp() {
           </div>
         )}
 
-        {/* ---------- DRAG: put the engine in a car and run the quarter ---------- */}
-        {/* `torqueCurveNm`, `runDrag` and the playback clock are the shell's, for the
-            same reason the dyno reveal is: the run needs the audio context and a timer
-            that outlives a render. The screen reads the solved run back out of the
-            store and draws it. */}
-        {tab === 'drag' && !inCareer && !engineMissing && (
-          <div style={{ padding: 16 }}>
-            <DragScreen
-              section={dragSection} onToggle={toggleDragSection}
-              result={result} engineDerived={engineDerived} onRun={runDrag}
-            />
-          </div>
-        )}
 
         {/* In the top layer when open, so where it sits in the tree does not matter. */}
         <CommandPalette open={paletteOpen} onClose={closePalette} commands={paletteCommands} />
@@ -1892,5 +1686,23 @@ export default function EcuLab({ blankStart = false }) {
     <StoreProvider blank={blankStart}>
       <EcuLabApp />
     </StoreProvider>
+  );
+}
+
+/**
+ * What a failed engine says where it would be run: what broke, and the way back.
+ * @param {{part: import('../sim/damage.js').Part, onRepair: () => void}} props
+ */
+function EngineFailed({ part, onRepair }) {
+  const mode = FAILURE_MODES[part];
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <Note tone="danger">
+        <strong>Engine failed: {mode.title.toLowerCase()}.</strong> {mode.cause}
+        <div style={{ marginTop: 8 }}>
+          <Button size="sm" onClick={onRepair}>Rebuild the engine</Button>
+        </div>
+      </Note>
+    </div>
   );
 }

@@ -20,6 +20,11 @@ import { seedRandomPerTest } from './seededRandom.js';
 seedRandomPerTest();
 
 const types = (pull) => pull.events.map((e) => e.type).sort();
+/** A factory turbo engine's own torque limit lifted (2000 Nm): the model without an ECU has none. */
+const uncapped = (id) => {
+  const p = id && S.presetById(id);
+  return p?.factory?.torqueCapped ? { 'torque.limitByRpm': S.curve(S.applyPreset(p).ecu.torque.limitByRpm.x, () => 2000) } : {};
+};
 
 describe('the default calibration is the original model', () => {
   it('pulls the default build exactly as the model without an ECU does', () => {
@@ -33,7 +38,9 @@ describe('the default calibration is the original model', () => {
   });
 
   it.each(S.ENGINE_PRESETS.map((p) => [p.id]))('pulls the %s preset to the same power and log', (id) => {
-    const eng = makeEngine({ preset: id });
+    // With a factory turbo engine's own torque limit lifted: that limit is calibration the
+    // model without an ECU does not have (it is checked on its own below).
+    const eng = makeEngine({ preset: id, cal: uncapped(id) });
     const a = eng.pull(100, { legacy: true });
     const b = eng.pull(100);
     // Within one unit everywhere, peaks included: the boost-by-throttle curve is a table,
@@ -45,10 +52,21 @@ describe('the default calibration is the original model', () => {
     b.points.forEach((p, i) => expect(Math.abs(p.torque - a.points[i].torque)).toBeLessThanOrEqual(1));
     expect(types(b)).toEqual(types(a));
   });
+
+  it.each(S.ENGINE_PRESETS.filter((p) => p.factory.torqueCapped).map((p) => [p.id]))('holds the %s preset to its rated torque with its own torque limit, by boost', (id) => {
+    const p = S.presetById(id);
+    const r = makeEngine({ preset: id }).pull(100);
+    const crankLbFt = r.peakTq / S.DRIVETRAIN_EFF;
+    expect(crankLbFt).toBeLessThanOrEqual(p.factory.crankTq * 1.01);
+    expect(crankLbFt).toBeGreaterThan(p.factory.crankTq * 0.97);
+    const note = r.events.find((e) => e.type === 'torquelimit');
+    expect(note?.note).toBe(true);
+    expect(note?.msg).toMatch(/by boost/);
+  });
 });
 
 describe('the dyno\'s two numbers', () => {
-  // Learn article 37 teaches hp = lb-ft × RPM ÷ 5252 on this app's own figures. Both are
+  // Learn article 32 teaches hp = lb-ft × RPM ÷ 5252 on this app's own figures. Both are
   // wheel numbers (crank × the same drivetrain efficiency), so the identity must hold
   // on every logged point, rounding aside — and the curves must cross at 5252 RPM.
   it('logs power as torque times speed, on every point', () => {
@@ -81,12 +99,20 @@ describe('sensors: the ECU acts on what it measures', () => {
   });
 
   it('drives closed loop to the wrong mixture on a mis-scaled wideband, while reading on target', () => {
+    // A pull's load is a throttle opening: 15% holds this 3.5 L near 36 kPa at 3500 RPM, part
+    // load in closed loop (40% opening is already near full load, in power enrichment). The
+    // ECU set to read "AFR 10-20" sees 1.00 at 2.35 V, which the fitted controller's lambda
+    // 0.5-1.5 line puts at lambda 0.970: closed loop pulls the mixture rich toward it while
+    // the gauge reads on target.
     const eng = makeEngine({ cal: { 'sensors.wideband': 'afr-10-20' } });
-    const p = at(eng.pull(40), 3500);
+    const reads = S.readSensor({ kind: 'wideband', value: 0.97, part: 'lambda-0.5-1.5', scale: 'afr-10-20' }).value;
+    expect(reads).toBeCloseTo(1, 2);
+    const p = at(eng.pull(15), 3500);
     expect(p.openLoop).toBe(false);
     expect(Math.abs(p.sensedLambda - 1)).toBeLessThan(0.02);
-    expect(Math.abs(p.lambda - 1)).toBeGreaterThan(0.025);
-    expect(types(eng.pull(40))).toContain('wideband');
+    expect(p.lambda).toBeLessThan(0.985);
+    expect(p.lambda).toBeLessThan(p.sensedLambda - 0.015);
+    expect(types(eng.pull(15))).toContain('wideband');
   });
 
   it('misreads charge temperature on the wrong thermistor curve', () => {
@@ -154,10 +180,14 @@ describe('fuel: what the ECU believes about fuel reaches the cylinder', () => {
   });
 
   it('leans out under boost on a returnless rail, and compensation brings it back', () => {
-    const base = { preset: 'b58-m1', build: { fuelSystem: { regulator: 'returnless', basePressureKpa: 300, pumpIdx: 3 } } };
-    const ret = at(makeEngine({ preset: 'b58-m1' }).pull(), 4500);
+    // The B58's factory fuel runs lambda 1 under boost (factoryFuel.js), so leaning it 8%
+    // trips the ECU's lean protection, which cuts the boost this test is about. The rail's
+    // physics is what is under test here, so the protection is off on all three.
+    const noCut = { 'protect.leanEnabled': false };
+    const base = { preset: 'b58-m1', build: { fuelSystem: { regulator: 'returnless', basePressureKpa: 300, pumpIdx: 3 } }, cal: noCut };
+    const ret = at(makeEngine({ preset: 'b58-m1', cal: noCut }).pull(), 4500);
     const raw = at(makeEngine(base).pull(), 4500);
-    const comp = at(makeEngine({ ...base, cal: { 'injector.pressureComp': 'manifold' } }).pull(), 4500);
+    const comp = at(makeEngine({ ...base, cal: { ...noCut, 'injector.pressureComp': 'manifold' } }).pull(), 4500);
     expect(raw.railDp).toBeLessThan(250);
     expect(raw.lambda).toBeGreaterThan(ret.lambda * 1.08);
     expect(Math.abs(comp.lambda - ret.lambda)).toBeLessThan(0.02);
@@ -175,12 +205,15 @@ describe('fuel: what the ECU believes about fuel reaches the cylinder', () => {
   });
 
   it('starves the rail when the pump is too small for the demand', () => {
-    // The stock pump, and a tired one at that, against E85's fuel volume under boost.
-    const eng = makeEngine({ preset: 'b58-m1', build: { octaneIdx: 3, injIdx: 4, ecuInjectorCc: 850, fuelSystem: { regulator: 'return', basePressureKpa: 300, pumpIdx: 0 } }, faults: { pump: 'weak' } });
+    // The stock pump, and a tired one at that, against E85's fuel volume under boost. Lean
+    // protection off: the B58's lambda-1 factory fuel sits close enough to its threshold
+    // that it would cut the boost, and the demand with it, before the pump runs short.
+    const noCut = { 'protect.leanEnabled': false };
+    const eng = makeEngine({ preset: 'b58-m1', build: { octaneIdx: 3, injIdx: 4, ecuInjectorCc: 850, fuelSystem: { regulator: 'return', basePressureKpa: 300, pumpIdx: 0 } }, faults: { pump: 'weak' }, cal: noCut });
     const pull = eng.pull();
     expect(pull.points.some((p) => p.fuelStarved)).toBe(true);
     const starved = pull.points.find((p) => p.fuelStarved);
-    const healthy = at(makeEngine({ preset: 'b58-m1', build: { octaneIdx: 3, injIdx: 4, ecuInjectorCc: 850 } }).pull(), starved.rpm);
+    const healthy = at(makeEngine({ preset: 'b58-m1', build: { octaneIdx: 3, injIdx: 4, ecuInjectorCc: 850 }, cal: noCut }).pull(), starved.rpm);
     expect(starved.lambda).toBeGreaterThan(healthy.lambda);
   });
 
@@ -210,12 +243,14 @@ describe('ignition: knock control acts on what the sensor hears', () => {
     expect(types(deaf.pull())).toContain('falseknock');
   });
 
+    // 18 degrees over the stock table: with the knock limit anchored to real calibrations the
+    // default V6 on 91 has 10-15 degrees in hand at full throttle (14 once knocked by 2).
   it('lets knock run unheard when the threshold is far above the signal', () => {
     // A naturally aspirated engine: lower cylinder pressure, a quieter knock ring, so a
     // threshold set for a much louder engine misses it.
     const deafEng = makeEngine({ cal: { 'ignition.knockThreshold': S.curve(S.RPM, () => 2) } });
     const heardEng = makeEngine();
-    const hot = deafEng.tables.timing.map((row) => row.map((v) => v + 10));
+    const hot = deafEng.tables.timing.map((row) => row.map((v) => v + 18));
     deafEng.tables.timing = hot;
     heardEng.tables.timing = hot;
     const deaf = deafEng.pull();
@@ -349,13 +384,15 @@ describe('the injector duty preview is the pull\'s own point', () => {
   const n54 = S.applyPreset(S.presetById('n54'));
   const builds = [
     { name: 'the default build', opts: {} },
-    ...S.ENGINE_PRESETS.map((p) => ({ name: `the ${p.id} preset`, opts: { preset: p.id } })),
+    // A factory turbo engine with its own torque limit lifted: where the limit acts the two
+    // are meant to differ (below).
+    ...S.ENGINE_PRESETS.map((p) => ({ name: `the ${p.id} preset`, opts: { preset: p.id, cal: uncapped(p.id) } })),
     // A blower heats its charge at its own efficiency, not the turbo's.
     ...S.BLOWER_OPTS.map((b) => ({ name: `a ${b.id} blower`, opts: { build: { ...FUELLED, mods: INTERCOOLED, blowerId: b.id } } })),
     { name: '2000 m of altitude', opts: { env: { ambientC: 24.85, altitudeM: 2000 } } },
     { name: 'a 40 °C day', opts: { env: { ambientC: 40, altitudeM: 0 } } },
     // More boost asked for than the turbo makes: the fuel is for the boost it makes.
-    { name: '30 psi asked of an N54', opts: { preset: 'n54', build: { boostCurve: n54.boostCurve.map((v, i) => (S.RPM[i] >= 5500 ? 30 : v)) } } },
+    { name: '30 psi asked of an N54', opts: { preset: 'n54', cal: uncapped('n54'), build: { boostCurve: n54.boostCurve.map((v, i) => (S.RPM[i] >= 5500 ? 30 : v)) } } },
     { name: 'a 2 ms dead time', opts: { cal: { 'injector.deadTime': S.curve(S.VOLT_AXIS, () => 2) } } },
   ];
 
@@ -403,6 +440,18 @@ describe('the live engine runs its controllers in time', () => {
     expect(lowest).toBeGreaterThan(560);
   });
 
+  // A real engine catches, flares a few hundred RPM over its fast idle and comes down in
+  // a second or two. The base idle air used to be a fifth open on a cold start and the
+  // hold ran nearly a second, so every V6 shot to 2,500–2,900 RPM and took four seconds
+  // to come back: it read as the throttle sticking.
+  it.each([[null], ['vq35hr'], ['vq35de-revup'], ['n54']])('flares modestly on a start and settles (%s)', (preset) => {
+    for (const coolantC of [20, 88]) {
+      const { rows } = runLive(makeEngine({ preset }), { seconds: 4, coolantC });
+      expect(Math.max(...rows.map((r) => r.rpm))).toBeLessThan(2000);
+      expect(rows.at(-1).rpm).toBeLessThan(1100);
+    }
+  });
+
   it('charges the battery at a hot idle, and sags only under a heavy electrical load', () => {
     // A 120 A alternator gives about half its rating at idle: enough for the car itself,
     // not for lights and A/C on top.
@@ -435,7 +484,10 @@ describe('the live engine runs its controllers in time', () => {
     // engine cranks and will not fire. On E85, with twice gasoline's latent heat, the
     // evaporation arithmetic used to cool that charge below absolute zero and hand LIVE
     // a NaN for RPM.
-    const eng = makeEngine({ build: { octaneIdx: 3 } });
+    // The ECU is also told its injectors are half their size, so every pulse is doubled: on
+    // the gas-exchange model the cold engine fills close to the table's 130%, and the table
+    // alone leaves it at lambda 0.4-0.45, inside the rich limit, where it does fire.
+    const eng = makeEngine({ build: { octaneIdx: 3, ecuInjectorCc: 158 } });
     eng.tables.ve = eng.tables.ve.map((row) => row.map(() => 130));
     const { rows, state } = runLive(eng, { seconds: 8, coolantC: 20, pedal: (t) => (t > 4 ? 100 : 0) });
     expect(rows.every((r) => Number.isFinite(r.rpm) && Number.isFinite(r.torque) && Number.isFinite(r.egt))).toBe(true);
@@ -503,34 +555,6 @@ describe('the live engine runs its controllers in time', () => {
     const eng = makeEngine({ faults: { oil: 'low' } });
     const { rows } = runLive(eng, { seconds: 12, pedal: (t) => (t > 5 ? 100 : 0) });
     expect(rows.some((r) => r.protect.includes('oil pressure'))).toBe(true);
-  });
-});
-
-describe('the drag strip sees the torque strategy', () => {
-  const tq = (rpm) => 300 + rpm * 0.03;
-  const car = { ...S.DEFAULT_CAR };
-  const drag = (cal) => S.simulateDragRun({ car, torqueCurveNm: tq, redline: 7000, ecu: cal ? { cal, cyl: 6 } : null });
-  const def = S.defaultEcuCalibration({});
-
-  it('is unchanged with the default calibration', () => {
-    expect(drag(def).et).toBe(drag(null).et);
-  });
-
-  it('caps trap speed at the road-speed limiter', () => {
-    const r = drag(S.setCal(def, 'limiter.speedLimitKph', 150));
-    expect(r.trapMph).toBeLessThan(150 / 1.609 + 2);
-  });
-
-  it('shifts quicker flat-foot on a manual box', () => {
-    expect(drag(S.setCal(def, 'arc.ffsEnabled', true)).et).toBeLessThan(drag(def).et);
-  });
-
-  it('holds crank torque to the same limit the dyno does', () => {
-    // The drag curve is torque after the transmission's loss; the limit is crank torque.
-    // A 250 Nm crank limit must drive exactly like an engine that only ever made 250 Nm.
-    const limited = S.setCal(def, 'torque.limitByGear', { ...def.torque.limitByGear, z: def.torque.limitByGear.z.map(() => 250) });
-    const capped = S.simulateDragRun({ car, torqueCurveNm: () => 250 * S.DRIVETRAIN_EFF, redline: 7000, ecu: { cal: def, cyl: 6 } });
-    expect(drag(limited).et).toBeCloseTo(capped.et, 3);
   });
 });
 
