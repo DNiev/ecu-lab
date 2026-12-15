@@ -3,7 +3,7 @@
  *
  * A prebuilt factory engine, with the published figures it was built from; or an engine of
  * the player's own, from the numbers on their engine's spec sheet. Until one is chosen,
- * TUNE, LIVE, DYNO and DRAG have nothing true to show, so they show this instead of
+ * TUNE, LIVE and DYNO have nothing true to show, so they show this instead of
  * someone else's engine.
  */
 

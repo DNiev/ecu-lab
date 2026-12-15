@@ -979,17 +979,14 @@ export function EcuLabApp() {
 
     const rpm = onDyno ? currentRpm : live.rpm;
     const dynoPt = onDyno ? result.points[Math.min(revealCount, result.points.length - 1)] : null;
-    // The operating point the note is rendered from. The drag trace carries no cylinder
-    // pressure or gas temperature of its own, but its torque curve IS the last pull's, so
-    // it borrows that pull's measured point nearest the engine speed it is at — the same
-    // engine, measured at the same revs.
+    // The operating point the note is rendered from: the pull's point at the revs the
+    // sweep has reached, or the live engine's own.
     const point = onDyno ? dynoPt
       : (live.running ? live.live : null);
     // Throttle position. A dyno sweep is wide open; the bookends are not, and the overrun
     // is a closed throttle — which is what makes the blow-off fire when the pull ends,
-    // exactly where you would hear it on a real dyno. On the strip it is the DRIVER'S
-    // throttle, which is why a car being feathered off a spinning tyre sounds different
-    // from one that hooked.
+    // exactly where you would hear it on a real dyno. On LIVE it is the throttle the
+    // engine is actually running at.
     const load = onDyno
       ? (dynoPhase === 'sweep' ? 1 : dynoPhase === 'spooldown' ? 0.04 : 0.10)
       : clamp((live.effThrottle ?? 0) / 100, 0, 1);
@@ -1000,7 +997,7 @@ export function EcuLabApp() {
       rpm, derived: engineDerived, point, turboOn,
       compressor,
       // The sweep only ever measures wide-open points, so the idle and overrun either
-      // side of it — and every point of a drag pass — borrow one and scale it by throttle.
+      // side of it borrow one and scale it by throttle.
       throttle: onDyno ? load : 1,
       // No injectors, no combustion, so the cylinder reaches the exhaust valve at motored
       // pressure. The renderer does not need to know what a rev limiter is.
@@ -1034,9 +1031,7 @@ export function EcuLabApp() {
       openExhaust: Boolean(mods.exhaust || mods.headers),
       intakeFitted: Boolean(mods.intake),
       // Boost only counts while the throttle is open; dropping it on the overrun is what
-      // the renderer watches for to vent. The drag model carries no boost trace of its
-      // own, so the whistle and the blow-off sit out the pass rather than being given a
-      // number nothing measured at that throttle.
+      // the renderer watches for to vent.
       boostPsi: (onDyno && dynoPhase !== 'sweep') ? 0 : (point?.boostPsi ?? 0),
       volume,
     };
