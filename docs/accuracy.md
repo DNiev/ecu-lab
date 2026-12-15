@@ -577,7 +577,7 @@ broke, and the reputation ladder climbed over weeks.
 Every sentence a player reads that states a number or a behaviour was checked against the
 model, against arithmetic, or against a source: all 39 Learn articles, the tutorial, the
 page guides and one-line tips, each setting's full explanation, the prose on every BUILD,
-TUNE, DYNO, DRAG, LIVE and HOME screen, the career briefs, every pull-log message, the
+TUNE, DYNO, DRAG (removed in #169), LIVE and HOME screen, the career briefs, every pull-log message, the
 README and the presets' published figures (checked against the makers' ratings). Code
 comments were checked wherever they quote a model output or a fitted anchor.
 
