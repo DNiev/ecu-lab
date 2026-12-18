@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import * as S from '../src/sim/index.js';
 import { customerCar } from '../src/ui/career/cars.js';
 import { evaluateJob } from '../src/ui/career/evaluate.js';
+import { TEMPLATE_IDS, generatedJob, genId } from '../src/ui/career/generate.js';
 import { JOBS, jobById } from '../src/ui/career/jobs.js';
 import * as shop from '../src/ui/career/shop.js';
 import { START_MONEY } from '../src/ui/career/shop.js';
@@ -31,6 +32,17 @@ describe.each(JOBS.map((j) => [j.id, j]))('%s', (_id, job) => {
     const fixed = FIXES[job.id](customerCar(job.car));
     const v = evaluateJob(job, fixed);
     expect({ verdict: v.verdict, failing: failures(v) }).toEqual({ verdict: 'pass', failing: [] });
+  });
+});
+
+describe('a car as it arrives', () => {
+  // Issue 126: CHANGES and REVERT compare against `tune.baseline`. If that were the factory
+  // calibration, a job whose fault is in the tables would show the fault cell by cell,
+  // and REVERT would fix it for the player.
+  const jobs = [...JOBS, ...TEMPLATE_IDS.map((tpl) => generatedJob(genId(tpl, 7, 2)))];
+  it.each(jobs.map((j) => [j.id, j]))('%s shows no changed cells before any work', (_id, job) => {
+    const { tune } = customerCar(job.car);
+    expect(tune.baseline).toEqual({ ve: tune.ve, timing: tune.timing, afr: tune.afr });
   });
 });
 
